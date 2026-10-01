@@ -1,0 +1,27 @@
+{
+  "name": "mondiro-spine-preview-for-art",
+  "productName": "Mondiro Spine Preview for Art",
+  "version": "1.0.0",
+  "description": "Xem file Spine 3.7.94 (json + ảnh rời), tự cập nhật khi thay ảnh",
+  "main": "main.js",
+  "author": "Mondiro",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mondiro.spinepreviewart",
+    "productName": "Mondiro Spine Preview for Art",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "index.html", "style.css", "app.js", "lib/**", "build/icon.png"],
+    "win": {
+      "target": "portable",
+      "icon": "build/icon.ico",
+      "artifactName": "Mondiro_Spine_Preview_for_Art_${version}.exe"
+    }
+  }
+}

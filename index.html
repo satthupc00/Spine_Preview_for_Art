@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Mondiro Spine Preview for Art</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img class="brand-icon" src="build/icon.png" alt="">
+    <div class="brand-text">
+      <div class="brand-name"><span class="m">Mondiro</span> <span class="a">Spine Preview for Art</span></div>
+      <div class="brand-desc">Xem file Spine 3.7, tự cập nhật khi thay ảnh</div>
+    </div>
+  </div>
+  <div class="file-info" id="fileInfo"></div>
+  <div class="tools">
+    <button id="btnOpen" class="btn primary" title="Ctrl+O">Mở file json</button>
+  </div>
+</header>
+
+<main class="body">
+  <aside class="side">
+    <div class="side-block">
+      <label class="lbl" for="skinSel">Skin</label>
+      <select id="skinSel" disabled><option>—</option></select>
+    </div>
+    <div class="side-block grow">
+      <div class="lbl-row"><span class="lbl">Animation</span><span class="count" id="animCount"></span></div>
+      <ul id="animList" class="anim-list"></ul>
+    </div>
+    <div class="side-block">
+      <span class="lbl">Màu nền</span>
+      <div class="bg-row" id="bgRow">
+        <button class="sw" data-c="#2B2D31" style="background:#2B2D31" title="Xám tối"></button>
+        <button class="sw" data-c="#7F7F7F" style="background:#7F7F7F" title="Xám trung tính"></button>
+        <button class="sw" data-c="#FFFFFF" style="background:#FFFFFF" title="Trắng"></button>
+        <button class="sw" data-c="#000000" style="background:#000000" title="Đen"></button>
+        <label class="sw custom" title="Chọn màu khác"><input type="color" id="bgPick" value="#2B2D31"></label>
+      </div>
+    </div>
+  </aside>
+
+  <section class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <canvas id="ov"></canvas>
+    <div class="hl-note" id="hlNote"></div>
+    <div class="empty" id="empty">
+      <div class="empty-title">Kéo thả file .json vào đây</div>
+      <div class="empty-sub">hoặc bấm <b>Mở file json</b>. Ảnh được đọc từ thư mục <b>images</b> cạnh file json.</div>
+      <div class="keys">
+        <span><kbd>Lăn chuột</kbd> phóng to, thu nhỏ</span>
+        <span><kbd>Giữ chuột phải</kbd> kéo để di chuyển</span>
+        <span><kbd>Space</kbd> chạy, dừng</span>
+        <span><kbd>F</kbd> vừa khung</span>
+      </div>
+    </div>
+    <div class="drop-hint" id="dropHint">Thả để mở</div>
+    <div class="view-ctrl">
+      <button id="btnZoomOut" class="ic" title="Thu nhỏ">−</button>
+      <span id="zoomLbl">100%</span>
+      <button id="btnZoomIn" class="ic" title="Phóng to">+</button>
+      <button id="btnFit" class="btn small" title="F">Vừa khung</button>
+      <button id="btn100" class="btn small" title="Về 100%">1:1</button>
+    </div>
+    <div class="toast" id="toast"></div>
+  </section>
+
+  <aside class="side right">
+    <div class="side-block">
+      <div class="lbl-row"><span class="lbl">Ảnh trong thư mục</span><span class="count" id="imgCount"></span></div>
+      <input id="imgFilter" class="filter" type="text" placeholder="Lọc theo tên…" spellcheck="false" autocomplete="off">
+      <div class="legend"><span class="lg used">■</span> json đang dùng <span class="lg unused">■</span> chưa dùng</div>
+    </div>
+    <div class="side-block grow">
+      <ul id="imgList" class="img-list"></ul>
+    </div>
+  </aside>
+</main>
+
+<footer class="bottom">
+  <button id="btnPlay" class="play" title="Space" disabled>
+    <svg id="icoPlay" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>
+    <svg id="icoPause" viewBox="0 0 16 16" style="display:none"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>
+  </button>
+  <div class="scrub" id="scrub"><div class="ticks" id="ticks"></div><div class="fill" id="fill"></div><div class="head" id="head"></div></div>
+  <div class="frame" id="frameLbl">— / —</div>
+  <label class="chk"><input type="checkbox" id="chkLoop" checked> Lặp</label>
+  <select id="speedSel" title="Tốc độ">
+    <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+    <option value="1" selected>1x</option><option value="2">2x</option>
+  </select>
+  <div class="status" id="status"></div>
+  <div class="credit">Created by Mondiro</div>
+</footer>
+
+<script src="lib/spine-webgl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
