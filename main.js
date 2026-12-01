@@ -1,7 +1,9 @@
 // Mondiro Spine Preview for Art - main process
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+
+const HEADER_H = 58;   // chiều cao header = chiều cao vùng 3 nút cửa sổ Windows
 
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 let settings = {};
@@ -11,16 +13,18 @@ function saveSettings() {
 }
 
 let win = null;
-let watcher = null;
+const watchers = new Map();   // thư mục -> fs.FSWatcher
 
 function createWindow() {
   const b = settings.bounds || { width: 1280, height: 800 };
   win = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height,
-    minWidth: 1040, minHeight: 600,
+    minWidth: 1100, minHeight: 600,
     backgroundColor: '#1F2126',
     title: 'Mondiro Spine Preview for Art',
     icon: path.join(__dirname, 'build', 'icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#1F2126', symbolColor: '#FFFFFF', height: HEADER_H },
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -37,20 +41,22 @@ function createWindow() {
     if (!win.isMaximized() && !win.isMinimized()) settings.bounds = win.getBounds();
     saveSettings();
   });
-  win.on('closed', () => { win = null; stopWatch(); });
+  win.on('closed', () => { win = null; stopAllWatch(); });
 }
 
-function stopWatch() {
-  if (watcher) { try { watcher.close(); } catch (e) {} watcher = null; }
+function stopAllWatch() {
+  for (const w of watchers.values()) { try { w.close(); } catch (e) {} }
+  watchers.clear();
 }
 
 ipcMain.handle('open-dialog', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Chọn file Spine .json',
-    properties: ['openFile'],
+    title: 'Chọn file Spine .json (chọn được nhiều file)',
+    defaultPath: settings.ui && settings.ui.lastDir ? settings.ui.lastDir : undefined,
+    properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Spine JSON', extensions: ['json'] }]
   });
-  return r.canceled ? null : r.filePaths[0];
+  return r.canceled ? [] : r.filePaths;
 });
 
 ipcMain.handle('read-text', async (e, p) => fs.promises.readFile(p, 'utf8'));
@@ -65,17 +71,24 @@ ipcMain.handle('is-dir', async (e, p) => {
   try { return (await fs.promises.stat(p)).isDirectory(); } catch (err) { return false; }
 });
 
-// Theo dõi thư mục chứa file json (kể cả thư mục con như images/)
-ipcMain.handle('watch', async (e, dir) => {
-  stopWatch();
-  try {
-    watcher = fs.watch(dir, { recursive: true }, (eventType, filename) => {
-      if (!filename || !win) return;
-      win.webContents.send('fs-changed', path.join(dir, filename.toString()));
-    });
-    watcher.on('error', () => {});
-    return true;
-  } catch (err) { return false; }
+// Theo dõi nhiều thư mục cùng lúc (mỗi layer json một thư mục, gồm cả thư mục con như images/)
+ipcMain.handle('watch', async (e, dirs) => {
+  const want = new Set((dirs || []).map((d) => path.resolve(d)));
+  for (const [d, w] of watchers) {
+    if (!want.has(d)) { try { w.close(); } catch (err) {} watchers.delete(d); }
+  }
+  for (const d of want) {
+    if (watchers.has(d)) continue;
+    try {
+      const w = fs.watch(d, { recursive: true }, (eventType, filename) => {
+        if (!filename || !win) return;
+        win.webContents.send('fs-changed', path.join(d, filename.toString()));
+      });
+      w.on('error', () => {});
+      watchers.set(d, w);
+    } catch (err) {}
+  }
+  return true;
 });
 
 // Liệt kê ảnh (png/jpg) trong thư mục images, gồm cả thư mục con
@@ -98,8 +111,47 @@ ipcMain.handle('list-images', async (e, dir) => {
   return out;
 });
 
+// Mở Windows Explorer và chọn sẵn file (file không còn thì mở thư mục chứa nó)
+ipcMain.handle('show-in-folder', async (e, p) => {
+  p = path.normalize(p);
+  try { await fs.promises.access(p); shell.showItemInFolder(p); return true; } catch (err) {}
+  const dir = path.dirname(p);
+  try { await fs.promises.access(dir); await shell.openPath(dir); return true; } catch (err) { return false; }
+});
+
 ipcMain.handle('settings-get', async () => settings.ui || {});
 ipcMain.handle('settings-set', async (e, ui) => { settings.ui = Object.assign(settings.ui || {}, ui); saveSettings(); });
 
-app.whenReady().then(createWindow);
+ipcMain.handle('app-version', async () => app.getVersion());
+ipcMain.handle('whats-new', async () => {
+  try { return JSON.parse(await fs.promises.readFile(path.join(__dirname, 'whatsnew.json'), 'utf8')); } catch (e) { return null; }
+});
+
+/* ---------- tự cập nhật từ GitHub Releases ---------- */
+let updater = null;
+function sendUpd(s) { if (win) win.webContents.send('upd-status', s); }
+function initUpdater() {
+  if (!app.isPackaged) return;
+  try { updater = require('electron-updater').autoUpdater; } catch (e) { return; }
+  updater.autoDownload = false;
+  updater.autoInstallOnAppQuit = true;
+  updater.on('checking-for-update', () => sendUpd({ state: 'checking' }));
+  updater.on('update-available', (i) => sendUpd({ state: 'available', version: i.version }));
+  updater.on('update-not-available', () => sendUpd({ state: 'latest' }));
+  updater.on('download-progress', (p) => sendUpd({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+  updater.on('update-downloaded', (i) => sendUpd({ state: 'downloaded', version: i.version }));
+  updater.on('error', (err) => sendUpd({ state: 'error', message: String((err && err.message) || err).split('\n')[0] }));
+}
+ipcMain.handle('upd-check', async () => {
+  if (!updater) { sendUpd({ state: 'dev' }); return; }
+  try { await updater.checkForUpdates(); } catch (e) {}
+});
+ipcMain.handle('upd-download', async () => { if (updater) { try { await updater.downloadUpdate(); } catch (e) {} } });
+ipcMain.handle('upd-install', async () => { if (updater) updater.quitAndInstall(false, true); });
+
+app.whenReady().then(() => {
+  initUpdater();
+  createWindow();
+  if (updater) win.webContents.once('did-finish-load', () => setTimeout(() => updater.checkForUpdates().catch(() => {}), 2500));
+});
 app.on('window-all-closed', () => app.quit());

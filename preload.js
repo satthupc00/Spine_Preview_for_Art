@@ -7,10 +7,17 @@ contextBridge.exposeInMainWorld('api', {
   exists: (p) => ipcRenderer.invoke('exists', p),
   isDir: (p) => ipcRenderer.invoke('is-dir', p),
   listImages: (dir) => ipcRenderer.invoke('list-images', dir),
-  watch: (dir) => ipcRenderer.invoke('watch', dir),
+  watch: (dirs) => ipcRenderer.invoke('watch', dirs),
   onFsChanged: (cb) => ipcRenderer.on('fs-changed', (e, p) => cb(p)),
   getSettings: () => ipcRenderer.invoke('settings-get'),
   setSettings: (s) => ipcRenderer.invoke('settings-set', s),
+  showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
   pathForFile: (file) => webUtils.getPathForFile(file),
+  appVersion: () => ipcRenderer.invoke('app-version'),
+  whatsNew: () => ipcRenderer.invoke('whats-new'),
+  updCheck: () => ipcRenderer.invoke('upd-check'),
+  updDownload: () => ipcRenderer.invoke('upd-download'),
+  updInstall: () => ipcRenderer.invoke('upd-install'),
+  onUpdStatus: (cb) => ipcRenderer.on('upd-status', (e, s) => cb(s)),
   sep: process.platform === 'win32' ? '\\' : '/'
 });
