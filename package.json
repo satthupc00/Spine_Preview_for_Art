@@ -2,12 +2,17 @@
   "name": "mondiro-spine-preview-for-art",
   "productName": "Mondiro Spine Preview for Art",
   "version": "1.0.0",
-  "description": "Xem file Spine 3.7.94 (json + ảnh rời), tự cập nhật khi thay ảnh",
+  "description": "Xem file Spine 3.7.94 (json + ảnh rời), nhiều json chồng layer, tự cập nhật khi thay ảnh",
   "main": "main.js",
   "author": "Mondiro",
+  "repository": "github:satthupc00/Spine_Preview_for_Art",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win nsis",
+    "release": "electron-builder --win nsis --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -17,11 +22,20 @@
     "appId": "com.mondiro.spinepreviewart",
     "productName": "Mondiro Spine Preview for Art",
     "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "index.html", "style.css", "app.js", "lib/**", "build/icon.png"],
+    "files": ["main.js", "preload.js", "index.html", "style.css", "app.js", "whatsnew.json", "lib/**", "build/icon.png"],
     "win": {
-      "target": "portable",
-      "icon": "build/icon.ico",
-      "artifactName": "Mondiro_Spine_Preview_for_Art_${version}.exe"
-    }
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Mondiro_Spine_Preview_for_Art_Setup_${version}.${ext}",
+      "shortcutName": "Mondiro Spine Preview for Art",
+      "createDesktopShortcut": true
+    },
+    "publish": [
+      { "provider": "github", "owner": "satthupc00", "repo": "Spine_Preview_for_Art", "releaseType": "release" }
+    ]
   }
 }

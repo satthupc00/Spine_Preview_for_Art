@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "date": "2026-12-01",
+  "new": [
+    "Mở nhiều file json cùng lúc, mỗi json là 1 layer vẽ chồng lên nhau",
+    "Giữ và kéo để đổi thứ tự layer, layer trên cùng vẽ đè lên dưới",
+    "Ẩn, hiện hoặc gỡ từng layer; chọn layer để đổi skin, animation riêng",
+    "Đọc được ảnh trong thư mục images nằm cùng cấp với thư mục chứa json",
+    "Double-click tên ảnh trong danh sách để mở ảnh đó trong Windows Explorer",
+    "Tự kiểm tra và cài bản cập nhật mới",
+    "Cài đặt có What's new và bảng Phím tắt"
+  ],
+  "improved": [
+    "Mọi layer chạy cùng nhịp thời gian khi chạy, dừng, kéo thanh thời gian",
+    "Thanh tiêu đề cửa sổ hoà vào header của app"
+  ],
+  "fixed": []
+}
