@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   onFsChanged: (cb) => ipcRenderer.on('fs-changed', (e, p) => cb(p)),
   getSettings: () => ipcRenderer.invoke('settings-get'),
   setSettings: (s) => ipcRenderer.invoke('settings-set', s),
+  baseline: (files) => ipcRenderer.invoke('baseline', files),
+  checkEdited: (items) => ipcRenderer.invoke('check-edited', items),
   exportEdit: (jobs) => ipcRenderer.invoke('export-edit', jobs),
   openPath: (p) => ipcRenderer.invoke('open-path', p),
   appStart: () => ipcRenderer.invoke('app-start'),
