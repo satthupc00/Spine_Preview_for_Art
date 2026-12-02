@@ -15,6 +15,8 @@
   <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/></symbol>
   <symbol id="i-export" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
   <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/><path d="M20 3v4M22 5h-4"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
@@ -27,6 +29,9 @@
   </div>
   <div class="file-info" id="fileInfo"></div>
   <div class="tools">
+    <button id="btnUndo" class="ibtn" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" disabled><svg><use href="#i-undo"/></svg></button>
+    <button id="btnRedo" class="ibtn" title="Làm lại (Ctrl+Y)" aria-label="Làm lại" disabled><svg><use href="#i-redo"/></svg></button>
+    <span class="tsep"></span>
     <button id="btnExport" class="btn" title="Chưa có file nào có nhãn Edit" disabled><svg><use href="#i-export"/></svg>Xuất Edit<span class="cnt" id="exportCnt"></span></button>
     <button id="btnOpen" class="btn primary" title="Thêm file json (Ctrl+O)">Thêm json</button>
     <button id="btnSettings" class="ibtn" title="Cài đặt" aria-label="Cài đặt"><svg><use href="#i-gear"/></svg></button>
@@ -181,6 +186,8 @@
       <span>Double-click tên ảnh</span><span>Mở ảnh trong Windows Explorer</span>
       <span>Giữ và kéo tên slot</span><span>Đổi thứ tự draw order của layer đang chọn</span>
       <span>Rê chuột, bấm tên slot</span><span>Highlight, ghim highlight slot trong preview</span>
+      <span><kbd>Ctrl</kbd>+<kbd>Z</kbd></span><span>Hoàn tác (tối đa 10 bước)</span>
+      <span><kbd>Ctrl</kbd>+<kbd>Y</kbd> hoặc <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span><span>Làm lại</span>
       <span><kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Xuất file có nhãn Edit vào images/Edit</span>
       <span><kbd>Esc</kbd></span><span>Bỏ ghim highlight ảnh, đóng bảng</span>
     </div>

@@ -38,9 +38,16 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 
 ## Nhãn Edit và nút Xuất Edit
 - Ảnh được sửa (lưu đè) kể từ lúc mở app và slot đã kéo đổi thứ tự sẽ có nhãn **Edit** màu vàng.
+- Ảnh lưu lại mà giống hệt bản gốc lúc app mới đọc tới (so từng byte, rồi so từng điểm ảnh) thì không có nhãn.
+  Bản gốc được giữ tạm trong thư mục temp của Windows và tự xoá khi đóng app.
+- Kéo slot về đúng vị trí cũ thì nhãn tự mất.
 - Bấm **Xuất Edit** (Ctrl+E): chép các ảnh có nhãn Edit vào thư mục `Edit` trong thư mục images (giữ thư mục con),
   và ghi file `<tên json>_draw_order.md` cho mỗi json có slot đổi thứ tự. Mỗi dòng trong file:
   `tên layer trên - tên layer đã đổi - tên layer dưới`, `---` là không có (đã nằm trên cùng hoặc dưới cùng).
+
+## Hoàn tác, làm lại
+- Ctrl+Z hoàn tác, Ctrl+Y (hoặc Ctrl+Shift+Z) làm lại, tối đa 10 bước. Có 2 nút mũi tên trên header.
+- Áp dụng cho: đổi thứ tự slot, đổi thứ tự layer, ẩn/hiện layer, thêm và gỡ layer.
 
 ## Danh sách ảnh (panel bên phải)
 - Liệt kê toàn bộ png/jpg trong thư mục images, kể cả thư mục con.
@@ -61,6 +68,7 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 | Đổi animation (layer đang chọn) | ↑ ↓ |
 | Thêm json | Ctrl+O |
 | Xuất file có nhãn Edit | Ctrl+E |
+| Hoàn tác, làm lại | Ctrl+Z, Ctrl+Y |
 | Ẩn, hiện layer đang chọn | H |
 | Gỡ layer đang chọn | Delete |
 | Về khung đầu, khung cuối | Home, End |

@@ -43,6 +43,8 @@ svg{flex:0 0 auto}
 .ibtn{width:34px;height:34px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text);cursor:pointer;padding:0}
 .ibtn svg{width:18px;height:18px}
 .ibtn:hover{border-color:var(--red);transform:translateY(-1px)}
+.ibtn:disabled{opacity:.35;cursor:default;transform:none;border-color:transparent}
+.tsep{width:1px;height:22px;background:var(--line);margin:0 2px}
 .ibtn.sm{width:26px;height:26px}
 .ibtn.sm svg{width:14px;height:14px}
 .upd.checking svg{animation:spin 1s linear infinite}

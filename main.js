@@ -1,5 +1,5 @@
 // Mondiro Spine Preview for Art - main process
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -112,7 +112,7 @@ ipcMain.handle('list-images', async (e, dir) => {
   }
   await walk(dir, '', 0);
   await Promise.all(out.map(async (o) => {
-    try { o.mtime = (await fs.promises.stat(o.full)).mtimeMs; } catch (err) { o.mtime = 0; }
+    try { const st = await fs.promises.stat(o.full); o.mtime = st.mtimeMs; o.size = st.size; } catch (err) { o.mtime = 0; o.size = 0; }
     delete o.full;
   }));
   out.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true, sensitivity: 'base' }));
@@ -143,6 +143,61 @@ ipcMain.handle('export-edit', async (e, jobs) => {
   }
   return res;
 });
+/* ---------- bản gốc của ảnh: để biết ảnh lưu lại có thật sự khác bản gốc không ---------- */
+// Mỗi ảnh được chép 1 bản vào thư mục tạm khi app đọc tới lần đầu (lúc đó chưa bị sửa).
+const BASE_ROOT = path.join(app.getPath('temp'), 'mondiro-spine-preview');
+const BASE_DIR = path.join(BASE_ROOT, String(process.pid));
+const baseline = new Map();     // đường dẫn (chữ thường) -> Promise<đường dẫn bản gốc | null>
+const editCache = new Map();    // đường dẫn -> { stamp, edited }
+let baseN = 0;
+const keyOf = (p) => path.normalize(p).toLowerCase();
+ipcMain.handle('baseline', async (e, files) => {
+  await fs.promises.mkdir(BASE_DIR, { recursive: true }).catch(() => {});
+  await Promise.all((files || []).map((p) => {
+    const k = keyOf(p);
+    if (baseline.has(k)) return baseline.get(k);
+    const dst = path.join(BASE_DIR, (++baseN) + path.extname(p));
+    const job = fs.promises.copyFile(path.normalize(p), dst).then(() => dst, () => null);
+    baseline.set(k, job);
+    return job;
+  }));
+});
+// so ảnh hiện tại với bản gốc: giống từng byte hoặc giống từng điểm ảnh thì coi như chưa sửa
+async function differs(file, orig) {
+  const [a, b] = await Promise.all([fs.promises.readFile(orig), fs.promises.readFile(file)]);
+  if (a.equals(b)) return false;
+  const ia = nativeImage.createFromBuffer(a), ib = nativeImage.createFromBuffer(b);
+  if (ia.isEmpty() || ib.isEmpty()) return true;
+  const sa = ia.getSize(), sb = ib.getSize();
+  if (sa.width !== sb.width || sa.height !== sb.height) return true;
+  return !ia.toBitmap().equals(ib.toBitmap());
+}
+ipcMain.handle('check-edited', async (e, items) => Promise.all((items || []).map(async (it) => {
+  const k = keyOf(it.path);
+  const job = baseline.get(k);
+  const orig = job ? await job : null;
+  if (!orig) return true;   // không có bản gốc (ảnh mới hoặc đã sửa trước khi app đọc tới) -> tính là đã sửa
+  const stamp = it.mtime + ':' + (it.size || 0);
+  const c = editCache.get(k);
+  if (c && c.stamp === stamp) return c.edited;
+  let edited = true;
+  try { edited = await differs(path.normalize(it.path), orig); } catch (err) { edited = true; }
+  editCache.set(k, { stamp, edited });
+  return edited;
+})));
+function cleanBaseline() {
+  try { fs.rmSync(BASE_DIR, { recursive: true, force: true }); } catch (e) {}
+}
+// dọn bản gốc của các lần mở app cũ (quá 2 ngày)
+function cleanOldBaselines() {
+  try {
+    for (const d of fs.readdirSync(BASE_ROOT)) {
+      const p = path.join(BASE_ROOT, d);
+      if (Date.now() - fs.statSync(p).mtimeMs > 2 * 864e5) fs.rmSync(p, { recursive: true, force: true });
+    }
+  } catch (e) {}
+}
+
 ipcMain.handle('open-path', async (e, p) => { await shell.openPath(path.normalize(p)); });
 
 // Mở Windows Explorer và chọn sẵn file (file không còn thì mở thư mục chứa nó)
@@ -185,8 +240,10 @@ ipcMain.handle('upd-download', async () => { if (updater) { try { await updater.
 ipcMain.handle('upd-install', async () => { if (updater) updater.quitAndInstall(false, true); });
 
 app.whenReady().then(() => {
+  setTimeout(cleanOldBaselines, 5000);
   initUpdater();
   createWindow();
   if (updater) win.webContents.once('did-finish-load', () => setTimeout(() => updater.checkForUpdates().catch(() => {}), 2500));
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', cleanBaseline);

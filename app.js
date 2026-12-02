@@ -21,6 +21,7 @@ const el = {
   zoomLbl: $('zoomLbl'), btnFit: $('btnFit'), btn100: $('btn100'), btnZoomIn: $('btnZoomIn'), btnZoomOut: $('btnZoomOut'),
   bgRow: $('bgRow'), bgPick: $('bgPick'), dropHint: $('dropHint'),
   ov: $('ov'), hlNote: $('hlNote'), imgList: $('imgList'), imgCount: $('imgCount'), imgFilter: $('imgFilter'),
+  btnUndo: $('btnUndo'), btnRedo: $('btnRedo'),
   layerList: $('layerList'), layerHint: $('layerHint'), btnAddLayer: $('btnAddLayer'),
   orderList: $('orderList'), orderOf: $('orderOf'), orderCount: $('orderCount'), orderFilter: $('orderFilter'), orderNote: $('orderNote'),
   btnExport: $('btnExport'), exportCnt: $('exportCnt')
@@ -65,6 +66,7 @@ const S = {
   zoom: 1, scrubbing: false, lastT: 0,
   hoverKey: null, pinKey: null, hoverSlot: null, pinSlot: null, hlPolys: [], hlNoteText: '',
   appStart: Date.now(),
+  kept: new Set(),      // layer đã gỡ nhưng còn giữ để hoàn tác
   imgFiles: []
 };
 
@@ -651,7 +653,7 @@ function renderLayerList() {
       '<button class="del" title="Gỡ layer (Delete)" aria-label="Gỡ layer"><svg><use href="#i-x"/></svg></button>';
     li.querySelector('.nm').textContent = L.name;
     li.querySelector('.eye').onclick = (ev) => { ev.stopPropagation(); toggleVisible(L); };
-    li.querySelector('.del').onclick = (ev) => { ev.stopPropagation(); removeLayer(L); };
+    li.querySelector('.del').onclick = (ev) => { ev.stopPropagation(); removeLayer(L, { hist: true }); };
     el.layerList.appendChild(li);
   }
 }
@@ -671,19 +673,32 @@ async function setActive(L) {
   updateStatus();
 }
 
-function toggleVisible(L) {
+function toggleVisible(L, noHist) {
   L.visible = !L.visible;
   renderLayerList();
+  if (!noHist) {
+    const v = L.visible;
+    pushHist({ label: (v ? 'Hiện' : 'Ẩn') + ' layer ' + L.name, layers: [L],
+      undo: () => { L.visible = !v; renderLayerList(); }, redo: () => { L.visible = v; renderLayerList(); } });
+  }
 }
 
-async function removeLayer(L) {
-  const i = S.layers.indexOf(L); if (i < 0) return;
-  const li = el.layerList.querySelector('[data-id="' + L.id + '"]');
-  if (li && !REDUCED) { li.classList.add('leaving'); await new Promise((r) => setTimeout(r, 160)); }
-  S.layers.splice(i, 1);
+function disposeLayer(L) {
   clearTimeout(L.reloadTimer);
   L.textures.forEach((t) => t.dispose());
-  L.textures = [];
+  L.textures = []; L.skeleton = null; L.state = null; L.ready = false;
+}
+
+// gỡ layer. Mặc định giữ lại trong bộ nhớ để còn hoàn tác; opts.dispose: huỷ hẳn (mở lỗi)
+async function removeLayer(L, opts) {
+  opts = opts || {};
+  const i = S.layers.indexOf(L); if (i < 0) return;
+  const li = el.layerList.querySelector('[data-id="' + L.id + '"]');
+  if (li && !REDUCED && !opts.instant) { li.classList.add('leaving'); await new Promise((r) => setTimeout(r, 160)); }
+  if (S.layers.indexOf(L) < 0) return;
+  S.layers.splice(S.layers.indexOf(L), 1);
+  clearTimeout(L.reloadTimer);
+  if (opts.dispose) disposeLayer(L); else S.kept.add(L);
   if (S.active === L) {
     S.active = null;
     await setActive(S.layers[Math.min(i, S.layers.length - 1)] || null);
@@ -694,6 +709,20 @@ async function removeLayer(L) {
   updateStatus();
   updateExportCount();
   if (!S.layers.length) { el.empty.style.display = ''; S.imgFiles = []; renderImageList(); fillUI(); renderOrderList(); }
+  if (opts.hist) pushHist({ label: 'Gỡ layer ' + L.name, layers: [L], undo: () => insertLayer(L, i), redo: () => removeLayer(L, { instant: true }) });
+  else gcLayers();
+}
+
+// đưa layer đã gỡ trở lại (hoàn tác)
+async function insertLayer(L, i) {
+  if (S.layers.includes(L)) return;
+  S.kept.delete(L);
+  S.layers.splice(Math.min(i, S.layers.length), 0, L);
+  el.empty.style.display = 'none';
+  flipList(() => renderLayerList());
+  updateWatch();
+  await setActive(L);
+  scheduleReload(L);   // file có thể đã đổi trong lúc layer bị gỡ
 }
 
 // FLIP: các phần tử trong danh sách trượt mượt sang vị trí mới mỗi khi thứ tự đổi
@@ -803,12 +832,22 @@ function makeSortable(list, o) {
 }
 
 /* đổi thứ tự layer */
+let layersBefore = null;
 makeSortable(el.layerList, {
   item: 'li.layer',
-  onPick: (li) => { const L = layerById(li.dataset.id); if (L) setActive(L); },
+  onPick: (li) => { const L = layerById(li.dataset.id); if (L) setActive(L); layersBefore = S.layers.slice(); },
   onMove: (from, to) => { const [L] = S.layers.splice(from, 1); S.layers.splice(to, 0, L); },
-  onEnd: () => renderLayerList()
+  onEnd: (changed) => {
+    renderLayerList();
+    if (!changed || !layersBefore) return;
+    const before = layersBefore, after = S.layers.slice();
+    pushHist({ label: 'Đổi thứ tự layer', undo: () => setLayerOrder(before), redo: () => setLayerOrder(after) });
+  }
 });
+function setLayerOrder(arr) {
+  S.layers = arr.slice();
+  flipList(() => renderLayerList());
+}
 
 /* ---------- draw order (của layer đang chọn) ---------- */
 // orderNames: tên slot theo thứ tự hiển thị, phần tử 0 nằm trên cùng (vẽ sau cùng)
@@ -895,7 +934,7 @@ function applyOrderFilter() {
 }
 el.orderFilter.addEventListener('input', applyOrderFilter);
 
-let orderPicked = null;
+let orderPicked = null, orderBefore = null;
 const orderSort = makeSortable(el.orderList, {
   item: 'li.slot',
   enabled: () => {
@@ -905,6 +944,8 @@ const orderSort = makeSortable(el.orderList, {
   },
   onPick: (li) => {
     orderPicked = li.dataset.name;
+    const L = S.active;
+    orderBefore = L ? { names: L.orderNames.slice(), moved: [...L.movedNames] } : null;
     S.pinSlot = S.pinSlot === orderPicked ? null : orderPicked;
     for (const x of el.orderList.children) x.classList.toggle('on', x.dataset.name === S.pinSlot);
   },
@@ -916,11 +957,70 @@ const orderSort = makeSortable(el.orderList, {
   },
   onEnd: (changed) => {
     const L = S.active;
-    if (L && changed && orderPicked) { L.movedNames.add(orderPicked); S.pinSlot = orderPicked; }
+    if (L && changed && orderPicked) {
+      L.movedNames.add(orderPicked); S.pinSlot = orderPicked;
+      const before = orderBefore, after = { names: L.orderNames.slice(), moved: [...L.movedNames] }, slot = orderPicked;
+      if (before) pushHist({ label: 'Đổi thứ tự slot ' + slot, layers: [L], undo: () => setOrder(L, before, slot), redo: () => setOrder(L, after, slot) });
+    }
     renderOrderList();
     updateExportCount();
   }
 });
+
+/* ---------- hoàn tác / làm lại (tối đa 10 bước) ---------- */
+const HIST_MAX = 10;
+const H = { undo: [], redo: [], busy: false };
+function pushHist(entry) {
+  H.undo.push(entry);
+  if (H.undo.length > HIST_MAX) H.undo.shift();
+  H.redo = [];
+  gcLayers();
+  updateHistBtns();
+}
+// huỷ hẳn các layer đã gỡ mà không còn bước hoàn tác nào cần tới
+function gcLayers() {
+  const need = new Set();
+  for (const e of H.undo.concat(H.redo)) for (const L of e.layers || []) need.add(L);
+  for (const L of [...S.kept]) if (!need.has(L) && !S.layers.includes(L)) { S.kept.delete(L); disposeLayer(L); }
+}
+async function runHist(from, to, kind) {
+  if (H.busy || sorting || !from.length) {
+    if (!from.length) toast(kind === 'undo' ? 'Không còn bước nào để hoàn tác' : 'Không còn bước nào để làm lại');
+    return;
+  }
+  H.busy = true;
+  const e = from.pop();
+  try { await e[kind](); } catch (err) { console.error(err); }
+  to.push(e);
+  H.busy = false;
+  toast((kind === 'undo' ? 'Hoàn tác: ' : 'Làm lại: ') + e.label);
+  updateHistBtns();
+  renderOrderList();
+  updateExportCount();
+}
+function undo() { return runHist(H.undo, H.redo, 'undo'); }
+function redo() { return runHist(H.redo, H.undo, 'redo'); }
+function updateHistBtns() {
+  const u = H.undo[H.undo.length - 1], r = H.redo[H.redo.length - 1];
+  el.btnUndo.disabled = !u; el.btnRedo.disabled = !r;
+  el.btnUndo.title = u ? 'Hoàn tác: ' + u.label + ' (Ctrl+Z) · còn ' + H.undo.length + ' bước' : 'Hoàn tác (Ctrl+Z)';
+  el.btnRedo.title = r ? 'Làm lại: ' + r.label + ' (Ctrl+Y) · còn ' + H.redo.length + ' bước' : 'Làm lại (Ctrl+Y)';
+}
+el.btnUndo.onclick = undo;
+el.btnRedo.onclick = redo;
+
+// đặt lại thứ tự slot của 1 layer (hoàn tác / làm lại), chuyển sang layer đó để thấy thay đổi
+async function setOrder(L, st, slot) {
+  if (!S.layers.includes(L)) return;
+  if (L.skeleton) initOrder(L, st.names, new Set(st.moved.length ? st.moved : ['\u0000']));
+  else { L.orderNames = st.names.slice(); L.movedNames = new Set(st.moved); }
+  L.movedNames = new Set(st.moved);
+  if (S.active !== L) await setActive(L);
+  S.pinSlot = slot;
+  renderOrderList();
+  const li = [...el.orderList.children].find((x) => x.dataset.name === slot);
+  if (li) li.scrollIntoView({ block: 'nearest' });
+}
 
 /* ---------- xuất file có nhãn Edit ---------- */
 function exportJobs() {
@@ -974,12 +1074,24 @@ el.btnExport.onclick = exportEdit;
 /* ---------- danh sách ảnh trong thư mục (của layer đang chọn) ---------- */
 function stripExt(p) { const i = p.lastIndexOf('.'); return i < 0 ? p : p.slice(0, i); }
 
-// đọc danh sách ảnh trong thư mục của 1 layer, đánh dấu ảnh đã sửa kể từ lúc mở app
+// đọc danh sách ảnh trong thư mục của 1 layer, đánh dấu ảnh đã sửa kể từ lúc mở app.
+// Ảnh lưu lại nhưng giống hệt bản gốc (vd sửa rồi undo trong Photoshop rồi lưu) thì không tính là đã sửa.
+const osPath = (p) => p.replace(/\//g, window.api.sep);
 async function scanImages(L) {
   let files = [];
   try { files = await window.api.listImages(L.imagesDir); } catch (e) { files = []; }
   L.files = files;
-  L.editedImages = new Set(files.filter((f) => f.mtime > S.appStart).map((f) => f.rel));
+  const full = (f) => osPath(P.join(L.imagesDir, f.rel));
+  // ảnh chưa đổi từ lúc mở app: lưu bản gốc để so về sau (không cần chờ)
+  const fresh = files.filter((f) => f.mtime <= S.appStart).map(full);
+  if (fresh.length) window.api.baseline(fresh);
+  const changed = files.filter((f) => f.mtime > S.appStart);
+  let res = [];
+  if (changed.length) {
+    try { res = await window.api.checkEdited(changed.map((f) => ({ path: full(f), mtime: f.mtime, size: f.size }))); }
+    catch (e) { res = changed.map(() => true); }
+  }
+  L.editedImages = new Set(changed.filter((f, i) => res[i]).map((f) => f.rel));
 }
 
 async function refreshImageList(rescan) {
@@ -1168,7 +1280,17 @@ async function addPaths(paths) {
   await setActive(added[added.length - 1]);
   const results = await Promise.all(added.slice().reverse().map((L) => loadLayer(L, false)));
   // gỡ các layer mở lỗi
-  added.forEach((L, i) => { if (!results[added.length - 1 - i]) removeLayer(L); });
+  const ok = [];
+  for (let i = 0; i < added.length; i++) {
+    if (results[added.length - 1 - i]) ok.push(added[i]);
+    else await removeLayer(added[i], { dispose: true, instant: true });
+  }
+  if (ok.length) {
+    const pos = ok.map((L) => [L, S.layers.indexOf(L)]).sort((x, y) => x[1] - y[1]);
+    pushHist({ label: 'Thêm ' + (ok.length === 1 ? ok[0].name : ok.length + ' json'), layers: ok,
+      undo: async () => { for (const L of ok) await removeLayer(L, { instant: true }); },
+      redo: async () => { for (const [L, i] of pos) await insertLayer(L, i); } });
+  }
   if (S.active && S.active.ready) { fillUI(); await refreshImageList(); }
   if (wasEmpty) { requestAnimationFrame(fitView); }
   window.api.setSettings({ lastDir: P.dir(jsons[0]) });
@@ -1197,12 +1319,14 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox')) return;
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); el.btnOpen.click(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportEdit(); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') { S.pinKey = null; S.pinSlot = null; for (const x of el.imgList.children) x.classList.remove('pin'); for (const x of el.orderList.children) x.classList.remove('on'); }
   else if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'f' || e.key === 'F') fitView();
   else if ((e.key === 'h' || e.key === 'H') && S.active) toggleVisible(S.active);
-  else if (e.key === 'Delete' && S.active) removeLayer(S.active);
+  else if (e.key === 'Delete' && S.active) removeLayer(S.active, { hist: true });
   else if (e.key === 'ArrowRight') { e.preventDefault(); stepFrame(1); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); stepFrame(-1); }
   else if (e.key === 'Home') { if (currentEntry()) { setTimeAll(0); S.playing = false; syncPlayBtn(); } }
@@ -1411,6 +1535,7 @@ window.api.onUpdStatus((s) => setUpd(s));
   S.appStart = await window.api.appStart();
   renderOrderList();
   updateExportCount();
+  updateHistBtns();
   renderLayerList();
   requestAnimationFrame(frame);
 })();
