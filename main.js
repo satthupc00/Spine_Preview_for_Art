@@ -4,6 +4,8 @@ const path = require('path');
 const fs = require('fs');
 
 const HEADER_H = 58;   // chiều cao header = chiều cao vùng 3 nút cửa sổ Windows
+const EDIT_DIR = 'Edit';   // thư mục con trong images để xuất file đã sửa
+const APP_START = Date.now();   // mốc tính file "đã sửa kể từ lúc mở app"
 
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 let settings = {};
@@ -19,7 +21,7 @@ function createWindow() {
   const b = settings.bounds || { width: 1280, height: 800 };
   win = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height,
-    minWidth: 1100, minHeight: 600,
+    minWidth: 1240, minHeight: 600,
     backgroundColor: '#1F2126',
     title: 'Mondiro Spine Preview for Art',
     icon: path.join(__dirname, 'build', 'icon.png'),
@@ -91,7 +93,8 @@ ipcMain.handle('watch', async (e, dirs) => {
   return true;
 });
 
-// Liệt kê ảnh (png/jpg) trong thư mục images, gồm cả thư mục con
+// Liệt kê ảnh (png/jpg) trong thư mục images, gồm cả thư mục con, kèm thời điểm sửa file.
+// Bỏ qua thư mục "Edit" ngay trong images (chỗ app xuất file đã sửa).
 ipcMain.handle('list-images', async (e, dir) => {
   const out = [];
   const exts = new Set(['.png', '.jpg', '.jpeg']);
@@ -102,14 +105,45 @@ ipcMain.handle('list-images', async (e, dir) => {
       if (out.length >= 3000) return;
       const r = rel ? rel + '/' + en.name : en.name;
       if (en.isDirectory()) {
+        if (depth === 0 && en.name.toLowerCase() === EDIT_DIR.toLowerCase()) continue;
         if (depth < 5 && en.name !== 'node_modules' && !en.name.startsWith('.')) await walk(path.join(d, en.name), r, depth + 1);
-      } else if (exts.has(path.extname(en.name).toLowerCase())) out.push(r);
+      } else if (exts.has(path.extname(en.name).toLowerCase())) out.push({ rel: r, full: path.join(d, en.name) });
     }
   }
   await walk(dir, '', 0);
-  out.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  await Promise.all(out.map(async (o) => {
+    try { o.mtime = (await fs.promises.stat(o.full)).mtimeMs; } catch (err) { o.mtime = 0; }
+    delete o.full;
+  }));
+  out.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true, sensitivity: 'base' }));
   return out;
 });
+
+// Xuất các file có nhãn Edit: chép ảnh vào <images>/Edit (giữ thư mục con), ghi file draw order .md
+ipcMain.handle('export-edit', async (e, jobs) => {
+  const res = { images: 0, md: 0, dirs: [], errors: [] };
+  for (const job of jobs || []) {
+    const root = path.join(path.normalize(job.imagesDir), EDIT_DIR);
+    try { await fs.promises.mkdir(root, { recursive: true }); } catch (err) { res.errors.push(String(err.message || err)); continue; }
+    let touched = false;
+    for (const rel of job.images || []) {
+      const src = path.join(path.normalize(job.imagesDir), rel);
+      const dst = path.join(root, rel);
+      try {
+        await fs.promises.mkdir(path.dirname(dst), { recursive: true });
+        await fs.promises.copyFile(src, dst);
+        res.images++; touched = true;
+      } catch (err) { res.errors.push(rel + ': ' + (err.code || err.message)); }
+    }
+    for (const md of job.md || []) {
+      try { await fs.promises.writeFile(path.join(root, md.name), md.text, 'utf8'); res.md++; touched = true; }
+      catch (err) { res.errors.push(md.name + ': ' + (err.code || err.message)); }
+    }
+    if (touched) res.dirs.push(root);
+  }
+  return res;
+});
+ipcMain.handle('open-path', async (e, p) => { await shell.openPath(path.normalize(p)); });
 
 // Mở Windows Explorer và chọn sẵn file (file không còn thì mở thư mục chứa nó)
 ipcMain.handle('show-in-folder', async (e, p) => {
@@ -123,6 +157,7 @@ ipcMain.handle('settings-get', async () => settings.ui || {});
 ipcMain.handle('settings-set', async (e, ui) => { settings.ui = Object.assign(settings.ui || {}, ui); saveSettings(); });
 
 ipcMain.handle('app-version', async () => app.getVersion());
+ipcMain.handle('app-start', async () => APP_START);
 ipcMain.handle('whats-new', async () => {
   try { return JSON.parse(await fs.promises.readFile(path.join(__dirname, 'whatsnew.json'), 'utf8')); } catch (e) { return null; }
 });

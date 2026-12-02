@@ -1,6 +1,6 @@
 name: Release
 
-# Đẩy tag dạng v1.2.3 (hoặc bấm Run workflow) -> build bản cài Windows và đăng lên GitHub Releases
+# Bấm Run workflow (hoặc đẩy tag dạng v1.2.3) -> build bản cài Windows, đăng lên GitHub Releases
 on:
   push:
     tags: ['v*']
@@ -22,3 +22,19 @@ jobs:
       - run: npm run release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Ghi chú phát hành lấy từ whatsnew.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e "
+            const w = require('./whatsnew.json'); const out = [];
+            for (const [k, t] of [['new','Mới'],['improved','Cải thiện'],['fixed','Sửa lỗi']]) {
+              if (!(w[k] || []).length) continue;
+              out.push('## ' + t, ...w[k].map((s) => '- ' + s), '');
+            }
+            out.push('**Cài đặt:** tải file Mondiro_Spine_Preview_for_Art_Setup_' + w.version + '.exe bên dưới rồi nhấp đôi. Bản đã cài sẽ tự báo có bản mới.');
+            require('fs').writeFileSync('notes.md', out.join('\n'));
+          "
+          V=$(node -p "require('./package.json').version")
+          gh release edit "v$V" --notes-file notes.md

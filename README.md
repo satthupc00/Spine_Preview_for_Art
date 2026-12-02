@@ -30,6 +30,18 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 - Ảnh khác kích thước gốc sẽ hiện theo kích thước thật và có cảnh báo màu vàng ở thanh dưới.
 - Ảnh bị thiếu hiện ô ca-rô hồng để dễ nhận ra.
 
+## Draw order (cột thứ 2)
+- Liệt kê slot của layer đang chọn, trên cùng là slot vẽ đè lên các slot dưới.
+- Giữ và kéo tên slot để đổi thứ tự, preview đổi theo ngay. Kéo sát mép trên/dưới để danh sách tự cuộn.
+- Rê chuột hoặc bấm tên slot để highlight slot đó trong preview.
+- Animation có key draw order thì preview đi theo key (có dòng nhắc màu vàng).
+
+## Nhãn Edit và nút Xuất Edit
+- Ảnh được sửa (lưu đè) kể từ lúc mở app và slot đã kéo đổi thứ tự sẽ có nhãn **Edit** màu vàng.
+- Bấm **Xuất Edit** (Ctrl+E): chép các ảnh có nhãn Edit vào thư mục `Edit` trong thư mục images (giữ thư mục con),
+  và ghi file `<tên json>_draw_order.md` cho mỗi json có slot đổi thứ tự. Mỗi dòng trong file:
+  `tên layer trên - tên layer đã đổi - tên layer dưới`, `---` là không có (đã nằm trên cùng hoặc dưới cùng).
+
 ## Danh sách ảnh (panel bên phải)
 - Liệt kê toàn bộ png/jpg trong thư mục images, kể cả thư mục con.
 - Chữ **xanh**: json đang dùng. Chữ **trắng**: json chưa dùng. Chữ **đỏ** (thiếu): json cần nhưng không thấy file.
@@ -48,6 +60,7 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 | Lùi, tới 1 khung | ← → |
 | Đổi animation (layer đang chọn) | ↑ ↓ |
 | Thêm json | Ctrl+O |
+| Xuất file có nhãn Edit | Ctrl+E |
 | Ẩn, hiện layer đang chọn | H |
 | Gỡ layer đang chọn | Delete |
 | Về khung đầu, khung cuối | Home, End |

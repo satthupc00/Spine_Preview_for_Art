@@ -1,18 +1,14 @@
 {
-  "version": "1.0.0",
-  "date": "2026-12-01",
+  "version": "1.1.0",
+  "date": "2026-12-02",
   "new": [
-    "Mở nhiều file json cùng lúc, mỗi json là 1 layer vẽ chồng lên nhau",
-    "Giữ và kéo để đổi thứ tự layer, layer trên cùng vẽ đè lên dưới",
-    "Ẩn, hiện hoặc gỡ từng layer; chọn layer để đổi skin, animation riêng",
-    "Đọc được ảnh trong thư mục images nằm cùng cấp với thư mục chứa json",
-    "Double-click tên ảnh trong danh sách để mở ảnh đó trong Windows Explorer",
-    "Tự kiểm tra và cài bản cập nhật mới",
-    "Cài đặt có What's new và bảng Phím tắt"
+    "Cột Draw order: xem thứ tự slot của layer đang chọn, giữ và kéo tên để đổi thứ tự, preview đổi theo ngay",
+    "Rê chuột hoặc bấm tên slot để highlight slot đó trong preview",
+    "Nhãn Edit cho ảnh đã sửa và slot đã đổi thứ tự kể từ lúc mở app",
+    "Nút Xuất Edit (Ctrl+E): chép ảnh có nhãn Edit vào thư mục images/Edit, kèm file .md ghi thứ tự draw order đã đổi"
   ],
   "improved": [
-    "Mọi layer chạy cùng nhịp thời gian khi chạy, dừng, kéo thanh thời gian",
-    "Thanh tiêu đề cửa sổ hoà vào header của app"
+    "Kéo sát mép danh sách thì danh sách tự cuộn"
   ],
   "fixed": []
 }
