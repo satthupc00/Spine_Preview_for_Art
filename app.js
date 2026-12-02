@@ -8,6 +8,7 @@ document.documentElement.classList.add('electron');
 const FPS = 30;              // Spine 3.7 mặc định 30 khung/giây
 const ZOOM_MIN = 0.05, ZOOM_MAX = 20;
 const IMG_EXT = ['.png', '.jpg', '.jpeg'];
+const EDIT_DIR = 'Edit';     // thư mục con trong images để xuất file đã sửa
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +21,9 @@ const el = {
   zoomLbl: $('zoomLbl'), btnFit: $('btnFit'), btn100: $('btn100'), btnZoomIn: $('btnZoomIn'), btnZoomOut: $('btnZoomOut'),
   bgRow: $('bgRow'), bgPick: $('bgPick'), dropHint: $('dropHint'),
   ov: $('ov'), hlNote: $('hlNote'), imgList: $('imgList'), imgCount: $('imgCount'), imgFilter: $('imgFilter'),
-  layerList: $('layerList'), layerHint: $('layerHint'), btnAddLayer: $('btnAddLayer')
+  layerList: $('layerList'), layerHint: $('layerHint'), btnAddLayer: $('btnAddLayer'),
+  orderList: $('orderList'), orderOf: $('orderOf'), orderCount: $('orderCount'), orderFilter: $('orderFilter'), orderNote: $('orderNote'),
+  btnExport: $('btnExport'), exportCnt: $('exportCnt')
 };
 /* ---------- đường dẫn (dùng "/" nội bộ, Windows vẫn đọc được) ---------- */
 const P = {
@@ -60,7 +63,8 @@ const S = {
   playing: true, loop: true, speed: 1,
   bg: '#2B2D31', bgRGB: [0.169, 0.176, 0.192],
   zoom: 1, scrubbing: false, lastT: 0,
-  hoverKey: null, pinKey: null, hlPolys: [], hlNoteText: '',
+  hoverKey: null, pinKey: null, hoverSlot: null, pinSlot: null, hlPolys: [], hlNoteText: '',
+  appStart: Date.now(),
   imgFiles: []
 };
 
@@ -69,7 +73,9 @@ function makeLayer(jsonPath) {
     id: S.nextId++, jsonPath, name: P.base(jsonPath), visible: true,
     jsonDir: null, imagesDir: null, data: null, skeleton: null, state: null, textures: [],
     anim: null, skin: null, warnings: [], usedFiles: new Set(), missingKeys: [], imageCount: 0,
-    loading: false, pendingReload: false, reloadTimer: null, ready: false
+    loading: false, pendingReload: false, reloadTimer: null, ready: false,
+    files: [], editedImages: new Set(),            // ảnh trong thư mục + ảnh đã sửa kể từ lúc mở app
+    orderNames: null, origNames: null, movedNames: new Set(), drawArr: null   // draw order (phần tử 0 = trên cùng)
   };
 }
 const A = () => S.active;   // layer đang chọn
@@ -358,6 +364,7 @@ async function loadLayer(L, isReload) {
 
   // giữ lại trạng thái xem khi nạp lại
   const prev = isReload && L.skeleton ? { anim: L.anim, skin: L.skin, time: entryOf(L) ? entryOf(L).trackTime : 0 } : null;
+  const prevOrder = L.orderNames, prevMoved = L.movedNames;
 
   L.textures.forEach((t) => t.dispose());
   L.textures = built.textures;
@@ -366,6 +373,7 @@ async function loadLayer(L, isReload) {
   L.usedFiles = built.usedFiles; L.missingKeys = built.missing; L.imageCount = built.imageCount;
   L.skeleton = new spine.Skeleton(L.data);
   L.state = new spine.AnimationState(new spine.AnimationStateData(L.data));
+  initOrder(L, prevOrder, prevMoved);
   L.ready = true;
 
   // skin mặc định: skin riêng đầu tiên nếu có (skin "default" luôn được dùng làm nền phía sau)
@@ -382,8 +390,10 @@ async function loadLayer(L, isReload) {
   if (animName) setLayerAnim(L, animName, syncT);
   else { L.skeleton.setToSetupPose(); L.skeleton.updateWorldTransform(); }
 
-  if (L === S.active) { fillUI(); await refreshImageList(); }
+  await scanImages(L);
+  if (L === S.active) { fillUI(); await refreshImageList(false); renderOrderList(); }
   renderLayerList();
+  updateExportCount();
   updateHeaderInfo();
   updateStatus();
   if (isReload) toast('Đã cập nhật ' + L.name + ' lúc ' + new Date().toLocaleTimeString('vi-VN'));
@@ -425,6 +435,7 @@ window.api.onFsChanged((p) => {
   for (const L of S.layers) {
     if (!L.ready) continue;
     const isJson = P.same(p, L.jsonPath);
+    if (L.imagesDir && P.under(p, P.join(L.imagesDir, EDIT_DIR))) continue;   // file app vừa xuất vào images/Edit
     const isImg = IMG_EXT.includes(ext) && L.imagesDir && (P.under(p, L.imagesDir) || P.same(P.dir(p), L.imagesDir));
     if (isJson || isImg) scheduleReload(L);
   }
@@ -461,6 +472,12 @@ function playAnim(name) {
   setTimeAll(0);
   buildTicks();
   markAnim();
+  updateOrderNote();
+}
+// animation có key draw order thì preview đi theo key, thứ tự đã chỉnh chỉ áp cho tư thế gốc
+function updateOrderNote() {
+  const e = entryOf(S.active);
+  el.orderNote.hidden = !(e && hasOrderKeys(e.animation));
 }
 
 function animDuration() {
@@ -612,7 +629,7 @@ function stepFrame(dir) {
 
 /* ---------- danh sách layer ---------- */
 function renderLayerList() {
-  if (drag) return;   // đang kéo thì không dựng lại danh sách
+  if (sorting) return;   // đang kéo thì không dựng lại danh sách
   el.layerList.innerHTML = '';
   el.layerHint.style.display = S.layers.length > 1 ? '' : 'none';
   if (!S.layers.length) {
@@ -644,10 +661,12 @@ function layerById(id) { return S.layers.find((L) => L.id === +id); }
 async function setActive(L) {
   if (S.active === L) return;
   S.active = L;
-  S.pinKey = null; S.hoverKey = null;
+  S.pinKey = null; S.hoverKey = null; S.pinSlot = null; S.hoverSlot = null;
   for (const li of el.layerList.children) li.classList.toggle('on', !!L && li.dataset.id == L.id);
   fillUI();
-  await refreshImageList();
+  el.orderFilter.value = '';
+  renderOrderList();
+  await refreshImageList(false);
   updateHeaderInfo();
   updateStatus();
 }
@@ -673,111 +692,305 @@ async function removeLayer(L) {
   updateWatch();
   updateHeaderInfo();
   updateStatus();
-  if (!S.layers.length) { el.empty.style.display = ''; S.imgFiles = []; renderImageList(); fillUI(); }
+  updateExportCount();
+  if (!S.layers.length) { el.empty.style.display = ''; S.imgFiles = []; renderImageList(); fillUI(); renderOrderList(); }
 }
 
-// FLIP: các layer trượt mượt sang vị trí mới mỗi khi thứ tự đổi
-function flipList(mutate, skip) {
-  const first = new Map([...el.layerList.children].map((n) => [n.dataset.id, n.getBoundingClientRect()]));
+// FLIP: các phần tử trong danh sách trượt mượt sang vị trí mới mỗi khi thứ tự đổi
+function flip(list, mutate, skip) {
+  const kids = [...list.children];
+  const top = list.getBoundingClientRect().top, bottom = top + list.clientHeight;
+  const first = new Map();
+  for (const n of kids) { const r = n.getBoundingClientRect(); if (r.bottom > top - 200 && r.top < bottom + 200) first.set(n, r); }
   mutate();
   if (REDUCED) return;
-  for (const n of el.layerList.children) {
-    if (n === skip) continue;
-    const a = first.get(n.dataset.id); if (!a) continue;
-    const b = n.getBoundingClientRect();
-    const dy = a.top - b.top;
+  for (const [n, a] of first) {
+    if (n === skip || !n.isConnected) continue;
+    const dy = a.top - n.getBoundingClientRect().top;
     if (!dy) continue;
     n.style.transition = 'none'; n.style.transform = 'translateY(' + dy + 'px)';
     requestAnimationFrame(() => { n.style.transition = 'transform var(--t-med) var(--ease-out)'; n.style.transform = ''; });
   }
 }
+function flipList(mutate, skip) { flip(el.layerList, mutate, skip); }
 
-/* giữ và kéo để đổi thứ tự layer (Pointer Events, không dùng drag&drop của HTML) */
-let drag = null;
-el.layerList.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  const li = e.target.closest('li.layer'); if (!li) return;
-  if (e.target.closest('button')) return;
-  const L = layerById(li.dataset.id);
-  if (L) setActive(L);
-  const r = li.getBoundingClientRect();
-  drag = { li, L, startY: e.clientY, grabDy: e.clientY - r.top, started: false, pid: e.pointerId, from: S.layers.indexOf(L), lastY: e.clientY };
-  // giữ con trỏ trên cả danh sách (không phải trên layer) vì layer sẽ bị chuyển chỗ trong DOM khi đổi thứ tự
-  el.layerList.setPointerCapture(e.pointerId);
-});
-el.layerList.addEventListener('pointermove', (e) => {
-  if (!drag || e.pointerId !== drag.pid) return;
-  drag.lastY = e.clientY;
-  if (!drag.started) {
-    if (Math.abs(e.clientY - drag.startY) < 4) return;
-    drag.started = true;
-    drag.li.classList.add('dragging');
-    el.layerList.classList.add('sorting');
+/* Giữ và kéo để đổi thứ tự (Pointer Events, không dùng drag&drop của HTML).
+ * o.item: selector phần tử kéo được; o.onPick(li): khi bấm xuống;
+ * o.onMove(from, to): khi đổi chỗ (cập nhật dữ liệu theo); o.onEnd(changed): khi thả. */
+let sorting = null;   // danh sách đang được kéo (để Esc huỷ, và để không dựng lại DOM giữa chừng)
+function makeSortable(list, o) {
+  let d = null, raf = 0;
+  const items = () => [...list.children].filter((n) => n.matches(o.item));
+  const api = { get active() { return !!d && d.started; }, cancel: () => end(true) };
+  list.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const li = e.target.closest(o.item); if (!li || li.parentElement !== list) return;
+    if (e.target.closest('button')) return;
+    if (o.onPick) o.onPick(li);
+    if (o.enabled && !o.enabled()) return;
+    const r = li.getBoundingClientRect();
+    d = { li, startY: e.clientY, grabDy: e.clientY - r.top, started: false, pid: e.pointerId, from: items().indexOf(li), lastY: e.clientY };
+    // giữ con trỏ trên cả danh sách (không phải trên phần tử) vì phần tử sẽ bị chuyển chỗ trong DOM
+    list.setPointerCapture(e.pointerId);
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    d.lastY = e.clientY;
+    if (!d.started) {
+      if (Math.abs(e.clientY - d.startY) < 4) return;
+      d.started = true; sorting = api;
+      d.li.classList.add('dragging');
+      list.classList.add('sorting');
+      raf = requestAnimationFrame(autoScroll);
+    }
+    move();
+  });
+  // kéo sát mép trên/dưới thì danh sách tự cuộn
+  function autoScroll() {
+    if (!d || !d.started) return;
+    const r = list.getBoundingClientRect(), edge = 28;
+    let v = 0;
+    if (d.lastY < r.top + edge) v = -Math.ceil((r.top + edge - d.lastY) / 3);
+    else if (d.lastY > r.bottom - edge) v = Math.ceil((d.lastY - (r.bottom - edge)) / 3);
+    if (v) { const before = list.scrollTop; list.scrollTop += v; if (list.scrollTop !== before) move(); }
+    raf = requestAnimationFrame(autoScroll);
   }
-  dragMove();
-});
-function dragMove() {
-  const list = el.layerList, li = drag.li;
-  const lr = list.getBoundingClientRect();
-  const h = li.offsetHeight;
-  const maxTop = list.scrollHeight - h;
-  const want = Math.min(maxTop, Math.max(0, drag.lastY - lr.top + list.scrollTop - drag.grabDy));
-  // vị trí mới = số layer khác có tâm nằm phía trên tâm layer đang kéo
-  const others = [...list.children].filter((n) => n !== li);
-  const center = want + h / 2;
-  let idx = 0;
-  for (const n of others) if (n.offsetTop + n.offsetHeight / 2 < center) idx++;
-  const cur = [...list.children].indexOf(li);
-  if (idx !== cur) {
-    flipList(() => {
-      const ref = others[idx] || null;
-      list.insertBefore(li, ref);
-    }, li);
-    const L = drag.L;
-    S.layers.splice(S.layers.indexOf(L), 1);
-    S.layers.splice(idx, 0, L);
+  function move() {
+    const li = d.li;
+    const lr = list.getBoundingClientRect();
+    const h = li.offsetHeight;
+    const want = Math.min(list.scrollHeight - h, Math.max(0, d.lastY - lr.top + list.scrollTop - d.grabDy));
+    // vị trí mới = số phần tử khác có tâm nằm phía trên tâm phần tử đang kéo
+    const others = items().filter((n) => n !== li);
+    const center = want + h / 2;
+    let idx = 0;
+    for (const n of others) if (n.offsetTop + n.offsetHeight / 2 < center) idx++;
+    const cur = items().indexOf(li);
+    if (idx !== cur) {
+      flip(list, () => list.insertBefore(li, others[idx] || null), li);
+      o.onMove(cur, idx);
+    }
+    li.style.transform = 'translateY(' + (want - li.offsetTop) + 'px) scale(1.04)';
   }
-  li.style.transform = 'translateY(' + (want - li.offsetTop) + 'px) scale(1.04)';
+  function end(cancel) {
+    if (!d) return;
+    const x = d; d = null;
+    cancelAnimationFrame(raf);
+    try { list.releasePointerCapture(x.pid); } catch (e) {}
+    if (!x.started) return;
+    if (sorting === api) sorting = null;
+    list.classList.remove('sorting');
+    let to = items().indexOf(x.li);
+    if (cancel && to !== x.from) {
+      flip(list, () => {
+        list.removeChild(x.li);
+        list.insertBefore(x.li, items()[x.from] || null);
+      }, x.li);
+      o.onMove(to, x.from);
+      to = x.from;
+    }
+    // bay về đúng ô rồi hạ xuống, kèm pop nhẹ
+    x.li.style.transition = 'transform var(--t-med) var(--ease-out), box-shadow var(--t-med) var(--ease-out)';
+    x.li.style.transform = '';
+    x.li.classList.remove('dragging');
+    x.li.classList.add('dropped');
+    setTimeout(() => { x.li.classList.remove('dropped'); x.li.style.transition = ''; if (o.onEnd) o.onEnd(to !== x.from); }, REDUCED ? 0 : 240);
+  }
+  list.addEventListener('pointerup', (e) => { if (d && e.pointerId === d.pid) end(false); });
+  list.addEventListener('pointercancel', () => end(true));
+  list.addEventListener('lostpointercapture', () => { if (d) end(false); });
+  return api;
 }
-function endDrag(cancel) {
-  if (!drag) return;
-  const d = drag; drag = null;
-  try { el.layerList.releasePointerCapture(d.pid); } catch (e) {}
-  if (!d.started) return;
-  el.layerList.classList.remove('sorting');
-  if (cancel) {
-    const L = d.L;
-    flipList(() => {
-      S.layers.splice(S.layers.indexOf(L), 1);
-      S.layers.splice(d.from, 0, L);
-      el.layerList.removeChild(d.li);
-      el.layerList.insertBefore(d.li, el.layerList.children[d.from] || null);
-    }, d.li);
+
+/* đổi thứ tự layer */
+makeSortable(el.layerList, {
+  item: 'li.layer',
+  onPick: (li) => { const L = layerById(li.dataset.id); if (L) setActive(L); },
+  onMove: (from, to) => { const [L] = S.layers.splice(from, 1); S.layers.splice(to, 0, L); },
+  onEnd: () => renderLayerList()
+});
+
+/* ---------- draw order (của layer đang chọn) ---------- */
+// orderNames: tên slot theo thứ tự hiển thị, phần tử 0 nằm trên cùng (vẽ sau cùng)
+function initOrder(L, prevNames, prevMoved) {
+  const names = L.skeleton.slots.map((s) => s.data.name).reverse();
+  L.origNames = names;
+  if (prevNames && prevMoved && prevMoved.size) {
+    // nạp lại file: giữ thứ tự đã chỉnh, slot mới chèn theo vị trí gốc
+    const has = new Set(names);
+    const kept = prevNames.filter((n) => has.has(n));
+    const keptSet = new Set(kept);
+    names.forEach((n, i) => { if (!keptSet.has(n)) kept.splice(Math.min(i, kept.length), 0, n); });
+    L.orderNames = kept;
+    L.movedNames = new Set([...prevMoved].filter((n) => has.has(n)));
+  } else {
+    L.orderNames = names.slice();
+    L.movedNames = new Set();
   }
-  // bay về đúng ô rồi hạ xuống, kèm pop nhẹ
-  d.li.style.transition = 'transform var(--t-med) var(--ease-out), box-shadow var(--t-med) var(--ease-out)';
-  d.li.style.transform = '';
-  d.li.classList.remove('dragging');
-  d.li.classList.add('dropped');
-  setTimeout(() => { d.li.classList.remove('dropped'); d.li.style.transition = ''; renderLayerList(); }, REDUCED ? 0 : 240);
+  syncDrawArr(L);
 }
-el.layerList.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.pid) endDrag(false); });
-el.layerList.addEventListener('pointercancel', () => endDrag(true));
-el.layerList.addEventListener('lostpointercapture', () => { if (drag) endDrag(false); });
+function syncDrawArr(L) {
+  const by = new Map(L.skeleton.slots.map((s) => [s.data.name, s]));
+  L.drawArr = L.orderNames.map((n) => by.get(n)).reverse();
+}
+const _orderKeys = new WeakMap();
+function hasOrderKeys(anim) {
+  let v = _orderKeys.get(anim);
+  if (v === undefined) { v = anim.timelines.some((t) => t instanceof spine.DrawOrderTimeline); _orderKeys.set(anim, v); }
+  return v;
+}
+
+// slot đã được kéo đổi chỗ và hiện không còn nằm giữa 2 slot cũ
+function editedSlots(L) {
+  const out = [];
+  if (!L || !L.orderNames || !L.movedNames.size) return out;
+  const pos = new Map(L.origNames.map((n, i) => [n, i]));
+  L.orderNames.forEach((n, i) => {
+    if (!L.movedNames.has(n)) return;
+    const o = pos.get(n);
+    const up = L.orderNames[i - 1], dn = L.orderNames[i + 1];
+    if (up !== L.origNames[o - 1] || dn !== L.origNames[o + 1]) out.push({ name: n, up, dn });
+  });
+  return out;
+}
+
+function slotAttachmentName(L, name) {
+  const s = L.skeleton && L.skeleton.findSlot(name);
+  const a = s && s.getAttachment();
+  return a ? a.name : '';
+}
+
+function renderOrderList() {
+  if (sorting === orderSort) return;   // đang kéo thì không dựng lại danh sách
+  const L = S.active;
+  const keep = el.orderList.scrollTop;
+  el.orderList.innerHTML = '';
+  el.orderOf.textContent = L ? '· ' + L.name : '';
+  if (!L || !L.ready) { el.orderCount.textContent = ''; el.orderNote.hidden = true; return; }
+  const edited = new Set(editedSlots(L).map((x) => x.name));
+  el.orderCount.textContent = L.orderNames.length + ' slot' + (edited.size ? ' · ' + edited.size + ' Edit' : '');
+  updateOrderNote();
+  const frag = document.createDocumentFragment();
+  for (const n of L.orderNames) {
+    const li = document.createElement('li');
+    li.className = 'slot' + (edited.has(n) ? ' edited' : '') + (S.pinSlot === n ? ' on' : '');
+    li.dataset.name = n;
+    li.title = n + (slotAttachmentName(L, n) ? '\nẢnh: ' + slotAttachmentName(L, n) : '') + '\nGiữ và kéo để đổi thứ tự';
+    li.innerHTML = '<span class="grip" aria-hidden="true"><svg><use href="#i-grip"/></svg></span><span class="nm"></span>' +
+      (edited.has(n) ? '<span class="tag edit" title="Đã đổi thứ tự kể từ lúc mở app">Edit</span>' : '');
+    li.querySelector('.nm').textContent = n;
+    li.onmouseenter = () => { if (!sorting) S.hoverSlot = n; };
+    li.onmouseleave = () => { S.hoverSlot = null; };
+    frag.appendChild(li);
+  }
+  el.orderList.appendChild(frag);
+  applyOrderFilter();
+  el.orderList.scrollTop = keep;
+}
+
+function applyOrderFilter() {
+  const q = el.orderFilter.value.trim().toLowerCase();
+  for (const li of el.orderList.children) li.classList.toggle('f-hide', !!q && !(li.dataset.name || '').toLowerCase().includes(q));
+  el.orderList.classList.toggle('filtering', !!q);
+}
+el.orderFilter.addEventListener('input', applyOrderFilter);
+
+let orderPicked = null;
+const orderSort = makeSortable(el.orderList, {
+  item: 'li.slot',
+  enabled: () => {
+    if (!el.orderFilter.value.trim()) return true;
+    toast('Xoá ô lọc để kéo đổi thứ tự');
+    return false;
+  },
+  onPick: (li) => {
+    orderPicked = li.dataset.name;
+    S.pinSlot = S.pinSlot === orderPicked ? null : orderPicked;
+    for (const x of el.orderList.children) x.classList.toggle('on', x.dataset.name === S.pinSlot);
+  },
+  onMove: (from, to) => {
+    const L = S.active; if (!L) return;
+    const [n] = L.orderNames.splice(from, 1);
+    L.orderNames.splice(to, 0, n);
+    syncDrawArr(L);
+  },
+  onEnd: (changed) => {
+    const L = S.active;
+    if (L && changed && orderPicked) { L.movedNames.add(orderPicked); S.pinSlot = orderPicked; }
+    renderOrderList();
+    updateExportCount();
+  }
+});
+
+/* ---------- xuất file có nhãn Edit ---------- */
+function exportJobs() {
+  const jobs = new Map();
+  for (const L of S.layers) {
+    if (!L.ready) continue;
+    const k = P.norm(L.imagesDir).toLowerCase();
+    if (!jobs.has(k)) jobs.set(k, { imagesDir: L.imagesDir.replace(/\//g, window.api.sep), images: new Set(), md: [] });
+    const job = jobs.get(k);
+    for (const r of L.editedImages) job.images.add(r);
+    const ed = editedSlots(L);
+    if (ed.length) job.md.push({ name: stripExt(L.name) + '_draw_order.md', text: orderMd(L, ed) });
+  }
+  return [...jobs.values()].filter((j) => j.images.size || j.md.length).map((j) => ({ ...j, images: [...j.images] }));
+}
+
+function orderMd(L, ed) {
+  const now = new Date();
+  const lines = [
+    '# Draw order đã chỉnh: ' + L.name,
+    '',
+    'Xuất lúc ' + now.toLocaleTimeString('vi-VN') + ' ' + now.toLocaleDateString('vi-VN') + '.',
+    'Mỗi dòng: tên layer trên - tên layer đã đổi - tên layer dưới. `---` là không có (đã nằm trên cùng hoặc dưới cùng).',
+    ''
+  ];
+  for (const x of ed) lines.push((x.up || '---') + ' - ' + x.name + ' - ' + (x.dn || '---'));
+  return lines.join('\n') + '\n';
+}
+
+function updateExportCount() {
+  let n = 0;
+  for (const j of exportJobs()) n += j.images.length + j.md.length;
+  el.exportCnt.textContent = n ? String(n) : '';
+  el.btnExport.disabled = !n;
+  el.btnExport.title = n ? 'Xuất ' + n + ' file có nhãn Edit vào thư mục images/Edit (Ctrl+E)' : 'Chưa có file nào có nhãn Edit';
+}
+
+async function exportEdit() {
+  const jobs = exportJobs();
+  if (!jobs.length) { toast('Chưa có file nào có nhãn Edit'); return; }
+  const res = await window.api.exportEdit(jobs);
+  const parts = [];
+  if (res.images) parts.push(res.images + ' ảnh');
+  if (res.md) parts.push(res.md + ' file draw order');
+  if (res.errors.length) toast('Có ' + res.errors.length + ' file không xuất được: ' + res.errors[0], 5000);
+  else toast('Đã xuất ' + parts.join(' và ') + ' vào ' + (res.dirs.length === 1 ? relTo(P.norm(res.dirs[0]), S.active ? S.active.jsonDir : '') : res.dirs.length + ' thư mục Edit'), 3500);
+  if (res.dirs.length === 1) window.api.openPath(res.dirs[0]);
+}
+el.btnExport.onclick = exportEdit;
 
 /* ---------- danh sách ảnh trong thư mục (của layer đang chọn) ---------- */
 function stripExt(p) { const i = p.lastIndexOf('.'); return i < 0 ? p : p.slice(0, i); }
 
-async function refreshImageList() {
-  const L = S.active;
-  if (!L || !L.ready) { S.imgFiles = []; renderImageList(); return; }
+// đọc danh sách ảnh trong thư mục của 1 layer, đánh dấu ảnh đã sửa kể từ lúc mở app
+async function scanImages(L) {
   let files = [];
   try { files = await window.api.listImages(L.imagesDir); } catch (e) { files = []; }
+  L.files = files;
+  L.editedImages = new Set(files.filter((f) => f.mtime > S.appStart).map((f) => f.rel));
+}
+
+async function refreshImageList(rescan) {
+  const L = S.active;
+  if (!L || !L.ready) { S.imgFiles = []; renderImageList(); return; }
+  if (rescan !== false) { await scanImages(L); updateExportCount(); }
   if (S.active !== L) return;
-  S.imgFiles = files.map((rel) => {
-    const key = P.norm(stripExt(rel)).toLowerCase();
-    const used = L.usedFiles.has(P.norm(P.join(L.imagesDir, rel)).toLowerCase());
-    return { rel, key, used, missing: false };
+  S.imgFiles = L.files.map((f) => {
+    const key = P.norm(stripExt(f.rel)).toLowerCase();
+    const used = L.usedFiles.has(P.norm(P.join(L.imagesDir, f.rel)).toLowerCase());
+    return { rel: f.rel, key, used, missing: false, edited: L.editedImages.has(f.rel) };
   });
   const miss = (L.missingKeys || []).map((rel) => ({ rel, key: P.norm(rel).toLowerCase(), used: true, missing: true }));
   S.imgFiles = miss.concat(S.imgFiles);
@@ -812,6 +1025,7 @@ function renderImageList() {
     nm.appendChild(document.createTextNode(base));
     li.appendChild(nm);
     if (it.missing) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'thiếu'; li.appendChild(t); }
+    if (it.edited) { const t = document.createElement('span'); t.className = 'tag edit'; t.textContent = 'Edit'; t.title = 'Ảnh đã sửa kể từ lúc mở app'; li.appendChild(t); }
     li.onmouseenter = () => { S.hoverKey = it.key; };
     li.onmouseleave = () => { S.hoverKey = null; };
     li.onclick = () => {
@@ -845,14 +1059,15 @@ let _rv = new Float32Array(2000);
 function applyHighlight() {
   S.hlPolys = [];
   const L = S.active;
-  const key = S.hoverKey || S.pinKey;
+  const slotName = S.hoverSlot || (S.hoverKey ? null : S.pinSlot);
+  const key = slotName ? null : (S.hoverKey || S.pinKey);
   let note = '';
-  if (key && L && L.skeleton) {
-    const it = S.imgFiles.find((i) => i.key === key);
+  if ((key || slotName) && L && L.skeleton) {
+    const it = key ? S.imgFiles.find((i) => i.key === key) : null;
     const hit = [];
     for (const slot of L.skeleton.drawOrder) {
       const a = slot.getAttachment();
-      if (a && a.region && a.region._key === key) hit.push(slot);
+      if (slotName ? (slot.data.name === slotName && a && (a.region || a instanceof spine.RegionAttachment)) : (a && a.region && a.region._key === key)) hit.push(slot);
     }
     if (hit.length) {
       // làm mờ phần còn lại (kể cả các layer khác) để ảnh được chọn nổi lên
@@ -875,6 +1090,7 @@ function applyHighlight() {
         if (poly.length) S.hlPolys.push(poly);
       }
     } else if (!L.visible) note = 'Layer này đang ẩn';
+    else if (slotName) note = 'Slot ' + slotName + ' không có ảnh ở skin hoặc khung hiện tại';
     else if (it && it.missing) note = 'Ảnh thiếu, đang hiện ô ca-rô hồng ở vị trí này';
     else if (it && !it.used) note = 'Ảnh này json chưa dùng nên không có trong preview';
     else note = 'Ảnh này không hiển thị ở skin hoặc khung hiện tại';
@@ -976,12 +1192,13 @@ window.addEventListener('drop', (e) => {
 document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) b.blur(); });
 for (const c of [el.chkLoop, el.speedSel, el.skinSel]) c.addEventListener('change', () => c.blur());
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && drag) { endDrag(true); return; }
+  if (e.key === 'Escape' && sorting) { sorting.cancel(); return; }
   if (openModal) { if (e.key === 'Escape') closeModal(); return; }
   if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox')) return;
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); el.btnOpen.click(); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportEdit(); return; }
   if (e.ctrlKey || e.altKey) return;
-  if (e.key === 'Escape') { S.pinKey = null; for (const x of el.imgList.children) x.classList.remove('pin'); }
+  if (e.key === 'Escape') { S.pinKey = null; S.pinSlot = null; for (const x of el.imgList.children) x.classList.remove('pin'); for (const x of el.orderList.children) x.classList.remove('on'); }
   else if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'f' || e.key === 'F') fitView();
   else if ((e.key === 'h' || e.key === 'H') && S.active) toggleVisible(S.active);
@@ -1049,6 +1266,11 @@ function frame(now) {
     if (e && S.playing && !S.scrubbing) L.state.update(dt * S.speed);
     L.skeleton.setToSetupPose();
     if (e) L.state.apply(L.skeleton);
+    // draw order đã chỉnh (bỏ qua khi animation có key draw order riêng)
+    if (L.drawArr && !(e && hasOrderKeys(e.animation))) {
+      const d = L.skeleton.drawOrder;
+      for (let i = 0; i < d.length; i++) d[i] = L.drawArr[i];
+    }
     L.skeleton.updateWorldTransform();
   }
   if (act && S.playing && !S.loop && act.trackTime >= act.animation.duration) ended = true;
@@ -1186,6 +1408,9 @@ window.api.onUpdStatus((s) => setUpd(s));
   const st = await window.api.getSettings();
   setBg(st.bg || '#2B2D31', false);
   $('verLbl').textContent = 'v' + await window.api.appVersion();
+  S.appStart = await window.api.appStart();
+  renderOrderList();
+  updateExportCount();
   renderLayerList();
   requestAnimationFrame(frame);
 })();
