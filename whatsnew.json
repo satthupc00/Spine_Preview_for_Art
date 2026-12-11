@@ -1,14 +1,11 @@
 {
-  "version": "1.7.1",
+  "version": "1.7.2",
   "date": "2026-12-11",
-  "new": [
-    "Bản cập nhật tự tải ngầm ngay khi có (chỉ tải phần thay đổi), tải xong bấm Khởi động lại để cập nhật; không bấm thì tự cài khi tắt app"
-  ],
+  "new": [],
   "improved": [
-    "Xuất PSD: mesh chỉ dùng 1 phần ảnh được thêm layer mask đúng hình mesh, không còn lộ phần ảnh thừa",
-    "Xuất PSD: lưới Warp mềm hơn ở vùng ngoài mesh, tự chọn lưới thưa hơn khi cần"
+    "Xuất PSD: mesh biến dạng dùng Warp 1 ô (16 điểm), khớp hình theo toàn bộ đỉnh mesh; mesh uốn quá mạnh thì xuất layer ảnh thường"
   ],
   "fixed": [
-    "Xuất PSD: sửa lỗi Photoshop báo \"The parameters for command Transform are not currently valid\" do lưới Warp bị gập"
+    "Xuất PSD: sửa hẳn lỗi Photoshop 2024 báo \"The parameters for command Transform are not currently valid\" khi mở file có mesh biến dạng"
   ]
 }
