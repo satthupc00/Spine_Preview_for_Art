@@ -89,6 +89,22 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 - 1 đơn vị Spine = 1 pixel, khổ PSD vừa khít các ảnh của khung đó.
 - Tên file gợi ý: `<tên json>_<animation>_f<số khung>.psd`, lưu cạnh file json (đổi được trong hộp thoại lưu).
 
+## Script Photoshop: xuất lại bộ images từ PSD
+Sau khi art sửa file PSD do app xuất, dùng script này để lấy lại bộ images gốc cho animator thay vào.
+
+1. Trong app: **Cài đặt** → **Script Photoshop**. App lưu file `Mondiro_Export_Images.jsx` vào thư mục
+   Documents → `Mondiro Spine Preview for Art` và mở sẵn thư mục đó.
+   (Hoặc lấy file ở thư mục `photoshop/` của repo.)
+2. Mở file PSD trong Photoshop → **File** → **Scripts** → **Browse…** → chọn `Mondiro_Export_Images.jsx`.
+3. Chọn thư mục để xuất (file trùng tên sẽ bị ghi đè). Xong script báo số ảnh đã xuất và ghi `_export_log.txt`.
+
+Script làm gì:
+- **Smart Object**: lấy thẳng file ảnh bên trong (lệnh Export Contents của Photoshop), nên đúng màu gốc,
+  không dính Color Overlay, opacity, mask, scale hay xoay. Nhiều layer dùng chung 1 ảnh thì chỉ xuất 1 lần.
+- **Layer ảnh thường** (art vẽ thêm): bỏ hiệu ứng, mask, opacity, cắt sát, lưu PNG theo tên layer.
+- Layer có đuôi `(mesh)` là mesh bị biến dạng, không phải ảnh gốc, nên được để riêng vào thư mục `_mesh_bien_dang`.
+- Tên layer dạng `thu_muc/ten_anh` thì ảnh xuất vào đúng thư mục con. Layer chữ, shape, adjustment thì bỏ qua.
+
 ## Hoàn tác, làm lại
 - Ctrl+Z hoàn tác, Ctrl+Y (hoặc Ctrl+Shift+Z) làm lại, tối đa 10 bước. Có 2 nút mũi tên trên header.
 - Áp dụng cho: đổi thứ tự slot, đổi thứ tự layer, ẩn/hiện layer, thêm và gỡ layer.
