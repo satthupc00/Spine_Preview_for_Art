@@ -84,7 +84,8 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
   thì xuất thành layer ảnh thường, đúng như preview (tên có thêm `(mesh)`).
 - **Clipping** thành group `Clip · <tên>` có layer mask đúng hình vùng clipping, chứa các slot bị cắt.
 - Độ mờ của slot thành Opacity của layer. Blend mode giữ lại: Additive thành Linear Dodge, Multiply, Screen.
-  Màu tint của slot không giữ trong Smart Object (app báo số slot có tint sau khi xuất).
+  Slot có màu tint: layer có hiệu ứng **Color Overlay** chế độ Multiply đúng màu tint (tắt hiệu ứng là thấy ảnh gốc).
+  Tint Black (màu tối, 2 màu) thì chưa giữ được, app báo số slot sau khi xuất.
 - 1 đơn vị Spine = 1 pixel, khổ PSD vừa khít các ảnh của khung đó.
 - Tên file gợi ý: `<tên json>_<animation>_f<số khung>.psd`, lưu cạnh file json (đổi được trong hộp thoại lưu).
 

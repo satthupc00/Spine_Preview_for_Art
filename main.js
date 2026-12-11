@@ -230,6 +230,7 @@ ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
         return g;
       }
       const l = { name: n.name, left: n.left, top: n.top, blendMode: n.blend, opacity: n.opacity == null ? 1 : n.opacity, imageData: img(n.width, n.height, n.data) };
+      if (n.tint) l.effects = { solidFill: [{ enabled: true, present: true, showInDialog: true, blendMode: 'multiply', opacity: 1, color: { r: n.tint[0], g: n.tint[1], b: n.tint[2] } }] };
       if (n.smart) l.placedLayer = { id: ids.get(n.smart.fileId), placed: crypto.randomUUID(), type: 'raster', transform: n.smart.transform, width: n.smart.width, height: n.smart.height };
       return l;
     };

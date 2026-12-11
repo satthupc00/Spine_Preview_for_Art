@@ -1486,7 +1486,7 @@ function buildPsd() {
   const groups = [];
   const files = new Map();   // đường dẫn ảnh gốc -> id nội dung smart object (ảnh dùng nhiều chỗ thì chung 1 nội dung)
   let composite = null;
-  const stat = { smart: 0, raster: 0, clip: 0, tint: 0 };
+  const stat = { smart: 0, raster: 0, clip: 0, tint: 0, dark: 0 };
   try {
     // ảnh gộp (để Photoshop và trình xem ảnh hiện thumbnail)
     clear();
@@ -1526,12 +1526,17 @@ function buildPsd() {
             let fid = files.get(r._file);
             if (!fid) { fid = 'f' + (files.size + 1); files.set(r._file, fid); }
             const cache = drawSmartCache(r._img, corners);
-            const col = slot.color, ac = att.color;
-            if (col.r * ac.r < 0.999 || col.g * ac.g < 0.999 || col.b * ac.b < 0.999) stat.tint++;
+            // tint của slot (ảnh x màu) -> hiệu ứng Color Overlay kiểu Multiply, ảnh gốc giữ nguyên
+            const sc = L.skeleton.color, col = slot.color, ac = att.color;
+            const tint = [sc.r * col.r * ac.r, sc.g * col.g * ac.g, sc.b * col.b * ac.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255));
+            const tinted = tint.some((v) => v < 255);
+            if (tinted) stat.tint++;
+            if (slot.darkColor) stat.dark++;
             target.push({
               type: 'layer', name, blend, opacity: Math.min(1, slotAlpha(L, slot)),
               left: cache.left, top: cache.top, width: cache.width, height: cache.height, data: cache.data,
-              smart: { fileId: fid, transform: [].concat(...corners), width: r._img.width, height: r._img.height }
+              smart: { fileId: fid, transform: [].concat(...corners), width: r._img.width, height: r._img.height },
+              tint: tinted ? tint : null
             });
             stat.smart++;
           } else {
@@ -1598,7 +1603,7 @@ async function exportPsd() {
     if (res.error) { toast('Không xuất được PSD: ' + res.error, 5000); return; }
     const st = doc.stat;
     toast('Đã xuất ' + P.base(res.path) + ': ' + st.smart + ' smart object' + (st.raster ? ', ' + st.raster + ' layer ảnh thường (mesh biến dạng, ảnh thiếu)' : '') +
-      (st.clip ? ', ' + st.clip + ' mask' : '') + (st.tint ? '. ' + st.tint + ' slot có màu tint không giữ trong smart object' : ''), 6000);
+      (st.clip ? ', ' + st.clip + ' mask' : '') + (st.tint ? ', ' + st.tint + ' Color Overlay cho tint' : '') + (st.dark ? '. ' + st.dark + ' slot có Tint Black không giữ được' : ''), 6000);
   } finally {
     psdBusy = false;
     if (wasPlaying) { S.playing = true; syncPlayBtn(); }
