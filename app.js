@@ -24,7 +24,7 @@ const el = {
   btnUndo: $('btnUndo'), btnRedo: $('btnRedo'),
   layerList: $('layerList'), layerHint: $('layerHint'), btnAddLayer: $('btnAddLayer'),
   orderList: $('orderList'), orderOf: $('orderOf'), orderCount: $('orderCount'), orderFilter: $('orderFilter'), orderNote: $('orderNote'),
-  btnExport: $('btnExport'), exportCnt: $('exportCnt')
+  btnExport: $('btnExport'), exportCnt: $('exportCnt'), btnPsd: $('btnPsd')
 };
 /* ---------- đường dẫn (dùng "/" nội bộ, Windows vẫn đọc được) ---------- */
 const P = {
@@ -1309,6 +1309,189 @@ window.addEventListener('drop', (e) => {
   if (files.length) addPaths(files.map((f) => window.api.pathForFile(f)));
 });
 
+/* ---------- xuất khung đang xem thành PSD ---------- */
+// Mỗi layer json là 1 group, mỗi slot đang có ảnh là 1 layer PSD, đúng vị trí và thứ tự vẽ (dưới -> trên).
+// 1 đơn vị Spine = 1 pixel. Vẽ từng slot riêng bằng WebGL nên giữ được xoay, scale, mesh biến dạng, màu, độ mờ.
+const PSD_BLEND = ['normal', 'linear dodge', 'multiply', 'screen'];   // theo spine.BlendMode
+const _pv = { v: new Float32Array(4096) };
+function attVerts(slot) {
+  const a = slot.getAttachment();
+  if (a instanceof spine.RegionAttachment) { a.computeWorldVertices(slot.bone, _pv.v, 0, 2); return 8; }
+  if (a instanceof spine.MeshAttachment) {
+    const len = a.worldVerticesLength;
+    if (_pv.v.length < len) _pv.v = new Float32Array(len);
+    a.computeWorldVertices(slot, 0, len, _pv.v, 0, 2);
+    return len;
+  }
+  return 0;
+}
+function slotAlpha(L, slot) { return slot.color.a * L.skeleton.color.a * ((slot.getAttachment() || {}).color || { a: 1 }).a; }
+
+// đọc 1 vùng của framebuffer, lật lại theo chiều Photoshop (trên -> dưới), bỏ nhân alpha
+function readRect(x, y, w, h) {
+  const raw = new Uint8Array(w * h * 4);
+  gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+  const out = new Uint8ClampedArray(w * h * 4);
+  const row = w * 4;
+  for (let r = 0; r < h; r++) {
+    const src = (h - 1 - r) * row, dst = r * row;
+    for (let i = 0; i < row; i += 4) {
+      const a = raw[src + i + 3];
+      out[dst + i + 3] = a;
+      if (a === 0) continue;
+      if (a === 255) { out[dst + i] = raw[src + i]; out[dst + i + 1] = raw[src + i + 1]; out[dst + i + 2] = raw[src + i + 2]; }
+      else {
+        const k = 255 / a;
+        out[dst + i] = raw[src + i] * k; out[dst + i + 1] = raw[src + i + 1] * k; out[dst + i + 2] = raw[src + i + 2] * k;
+      }
+    }
+  }
+  return out;
+}
+// cắt sát phần có điểm ảnh
+function trimAlpha(data, w, h) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (data[(y * w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) return null;
+  const tw = x1 - x0 + 1, th = y1 - y0 + 1;
+  if (tw === w && th === h) return { x: 0, y: 0, w, h, data };
+  const out = new Uint8ClampedArray(tw * th * 4);
+  for (let y = 0; y < th; y++) out.set(data.subarray(((y + y0) * w + x0) * 4, ((y + y0) * w + x1 + 1) * 4), y * tw * 4);
+  return { x: x0, y: y0, w: tw, h: th, data: out };
+}
+
+function buildPsd() {
+  const vis = S.layers.filter((L) => L.ready && L.visible && L.skeleton);
+  if (!vis.length) return { error: 'Chưa có layer json nào đang hiện để xuất' };
+  vis.forEach(poseLayer);
+  // khung bao của mọi slot đang có ảnh
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const L of vis) for (const slot of L.skeleton.drawOrder) {
+    const n = attVerts(slot);
+    for (let i = 0; i < n; i += 2) {
+      const x = _pv.v[i], y = _pv.v[i + 1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (!isFinite(x0)) return { error: 'Khung này không có ảnh nào để xuất' };
+  x0 = Math.floor(x0) - 2; y0 = Math.floor(y0) - 2; x1 = Math.ceil(x1) + 2; y1 = Math.ceil(y1) + 2;
+  const W = x1 - x0, H = y1 - y0;
+  const max = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 16384);
+  if (W > max || H > max) return { error: 'Khung quá lớn (' + W + '×' + H + ' px), tối đa ' + max + ' px' };
+
+  // framebuffer tạm đúng kích thước khung
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const camSave = { x: cam.position.x, y: cam.position.y, zoom: cam.zoom };
+  cam.setViewport(W, H);
+  cam.position.set(x0 + W / 2, y0 + H / 2, 0);
+  cam.zoom = 1;
+  gl.viewport(0, 0, W, H);
+  // alpha của framebuffer phải đúng để ra layer trong suốt; khi vẽ riêng từng slot thì vẽ kiểu Normal,
+  // blend mode của slot ghi vào layer PSD
+  let forceNormal = false;
+  gl.blendFunc = (src, dst) => {
+    if (forceNormal) { src = gl.SRC_ALPHA; dst = gl.ONE_MINUS_SRC_ALPHA; }
+    gl.blendFuncSeparate(src, dst, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  };
+  const clear = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
+
+  const groups = [];
+  let composite = null, count = 0;
+  try {
+    // ảnh gộp (để Photoshop và trình xem ảnh hiện thumbnail)
+    clear();
+    renderer.begin();
+    for (let i = vis.length - 1; i >= 0; i--) renderer.drawSkeleton(vis[i].skeleton, false);
+    renderer.end();
+    composite = readRect(0, 0, W, H);
+
+    forceNormal = true;
+    // group từ layer json dưới cùng lên trên cùng
+    for (let gi = vis.length - 1; gi >= 0; gi--) {
+      const L = vis[gi];
+      const slots = L.skeleton.drawOrder;
+      const alphas = slots.map((s) => s.color.a);
+      const children = [];
+      for (const slot of slots) {
+        const n = attVerts(slot);
+        if (!n || slotAlpha(L, slot) <= 0) continue;
+        let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+        for (let i = 0; i < n; i += 2) {
+          const x = _pv.v[i] - x0, y = _pv.v[i + 1] - y0;
+          if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (y < sy0) sy0 = y; if (y > sy1) sy1 = y;
+        }
+        const rx = Math.max(0, Math.floor(sx0) - 1), ry = Math.max(0, Math.floor(sy0) - 1);
+        const rw = Math.min(W, Math.ceil(sx1) + 1) - rx, rh = Math.min(H, Math.ceil(sy1) + 1) - ry;
+        if (rw <= 0 || rh <= 0) continue;
+        // chỉ slot này hiện, slot khác trong suốt (vẫn giữ clipping)
+        for (const o of slots) if (o !== slot) o.color.a = 0;
+        clear();
+        renderer.begin();
+        renderer.drawSkeleton(L.skeleton, false);
+        renderer.end();
+        slots.forEach((o, i) => { o.color.a = alphas[i]; });
+        const t = trimAlpha(readRect(rx, ry, rw, rh), rw, rh);
+        if (!t) continue;
+        const att = slot.getAttachment();
+        children.push({
+          name: att.name || slot.data.name,
+          left: rx + t.x, top: H - (ry + rh) + t.y, width: t.w, height: t.h, data: t.data,
+          blend: PSD_BLEND[slot.data.blendMode] || 'normal'
+        });
+        count++;
+      }
+      groups.push({ name: stripExt(L.name), layers: children });
+    }
+  } finally {
+    delete gl.blendFunc;   // trả lại hàm gốc của WebGL
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    gl.deleteTexture(tex);
+    cam.setViewport(cssW, cssH);
+    cam.position.set(camSave.x, camSave.y, 0);
+    cam.zoom = camSave.zoom;
+    gl.viewport(0, 0, el.cv.width, el.cv.height);
+  }
+  return { width: W, height: H, composite, groups, count };
+}
+
+let psdBusy = false;
+async function exportPsd() {
+  if (psdBusy) return;
+  const act = S.active;
+  if (!S.layers.some((L) => L.ready && L.visible)) { toast('Chưa có layer json nào đang hiện để xuất'); return; }
+  psdBusy = true;
+  const wasPlaying = S.playing;
+  if (wasPlaying) { normalizeTime(); S.playing = false; syncPlayBtn(); }   // đứng yên đúng khung đang xem
+  try {
+    const e = currentEntry();
+    const f = e ? Math.round(timeOf(e) * FPS) : 0;
+    const base = stripExt((act || S.layers[0]).name) + (act && act.anim ? '_' + act.anim : '') + '_f' + String(f).padStart(3, '0');
+    toast('Đang dựng file PSD…', 60000);
+    await new Promise((r) => setTimeout(r, 30));
+    const doc = buildPsd();
+    if (doc.error) { toast(doc.error, 4000); return; }
+    const res = await window.api.exportPsd({ defaultPath: osPath(P.join((act || S.layers[0]).jsonDir, base + '.psd')), doc });
+    if (!res || res.canceled) { toast('Đã huỷ xuất PSD'); return; }
+    if (res.error) { toast('Không xuất được PSD: ' + res.error, 5000); return; }
+    toast('Đã xuất ' + P.base(res.path) + ' (' + doc.count + ' layer, ' + doc.width + '×' + doc.height + ' px)', 4000);
+  } finally {
+    psdBusy = false;
+    if (wasPlaying) { S.playing = true; syncPlayBtn(); }
+  }
+}
+el.btnPsd.onclick = exportPsd;
+
 /* ---------- phím tắt ---------- */
 // bỏ focus khỏi nút/ô chọn sau khi dùng để Space luôn là chạy/dừng
 document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) b.blur(); });
@@ -1318,6 +1501,7 @@ window.addEventListener('keydown', (e) => {
   if (openModal) { if (e.key === 'Escape') closeModal(); return; }
   if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox')) return;
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); el.btnOpen.click(); return; }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPsd(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportEdit(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
@@ -1373,6 +1557,19 @@ function updateStatus() {
 }
 
 /* ---------- vòng lặp vẽ ---------- */
+// dựng tư thế của layer ở mốc thời gian hiện tại (chưa có highlight)
+function poseLayer(L) {
+  const e = entryOf(L);
+  L.skeleton.setToSetupPose();
+  if (e) L.state.apply(L.skeleton);
+  // draw order đã chỉnh (bỏ qua khi animation có key draw order riêng)
+  if (L.drawArr && !(e && hasOrderKeys(e.animation))) {
+    const d = L.skeleton.drawOrder;
+    for (let i = 0; i < d.length; i++) d[i] = L.drawArr[i];
+  }
+  L.skeleton.updateWorldTransform();
+}
+
 function frame(now) {
   const dt = S.lastT ? Math.min(0.1, (now - S.lastT) / 1000) : 0;
   S.lastT = now;
@@ -1388,14 +1585,7 @@ function frame(now) {
     // chỉ lặp khi đang chạy; lúc dừng thì khung cuối là khung cuối thật
     if (e) e.loop = S.loop && S.playing && !S.scrubbing;
     if (e && S.playing && !S.scrubbing) L.state.update(dt * S.speed);
-    L.skeleton.setToSetupPose();
-    if (e) L.state.apply(L.skeleton);
-    // draw order đã chỉnh (bỏ qua khi animation có key draw order riêng)
-    if (L.drawArr && !(e && hasOrderKeys(e.animation))) {
-      const d = L.skeleton.drawOrder;
-      for (let i = 0; i < d.length; i++) d[i] = L.drawArr[i];
-    }
-    L.skeleton.updateWorldTransform();
+    poseLayer(L);
   }
   if (act && S.playing && !S.loop && act.trackTime >= act.animation.duration) ended = true;
   if (ended) { setTimeAll(act.animation.duration); S.playing = false; syncPlayBtn(); }

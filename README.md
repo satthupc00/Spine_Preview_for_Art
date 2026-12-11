@@ -45,6 +45,14 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
   và ghi file `<tên json>_draw_order.md` cho mỗi json có slot đổi thứ tự. Mỗi dòng trong file:
   `tên layer trên - tên layer đã đổi - tên layer dưới`, `---` là không có (đã nằm trên cùng hoặc dưới cùng).
 
+## Xuất PSD
+- Bấm **Xuất PSD** (Ctrl+Shift+E): xuất đúng khung đang hiện trên preview thành file .psd.
+- Mỗi layer json đang hiện là 1 group, mỗi slot đang có ảnh là 1 layer, đặt đúng vị trí và thứ tự vẽ như trong json
+  (đã tính xoay, scale, mesh biến dạng, màu, độ mờ ở khung đó). Layer json đang ẩn không được xuất.
+- Tên layer = tên ảnh (attachment). Blend mode của slot giữ trong PSD: Additive thành Linear Dodge, Multiply, Screen.
+- 1 đơn vị Spine = 1 pixel, khổ PSD vừa khít các ảnh của khung đó.
+- Tên file gợi ý: `<tên json>_<animation>_f<số khung>.psd`, lưu cạnh file json (đổi được trong hộp thoại lưu).
+
 ## Hoàn tác, làm lại
 - Ctrl+Z hoàn tác, Ctrl+Y (hoặc Ctrl+Shift+Z) làm lại, tối đa 10 bước. Có 2 nút mũi tên trên header.
 - Áp dụng cho: đổi thứ tự slot, đổi thứ tự layer, ẩn/hiện layer, thêm và gỡ layer.
@@ -68,6 +76,7 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 | Đổi animation (layer đang chọn) | ↑ ↓ |
 | Thêm json | Ctrl+O |
 | Xuất file có nhãn Edit | Ctrl+E |
+| Xuất khung đang xem thành PSD | Ctrl+Shift+E |
 | Hoàn tác, làm lại | Ctrl+Z, Ctrl+Y |
 | Ẩn, hiện layer đang chọn | H |
 | Gỡ layer đang chọn | Delete |

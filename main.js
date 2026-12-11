@@ -198,6 +198,30 @@ function cleanOldBaselines() {
   } catch (e) {}
 }
 
+// Ghi file PSD: mỗi layer json là 1 group, mỗi slot là 1 layer (thứ tự từ dưới lên trên)
+ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Xuất khung đang xem thành PSD',
+    defaultPath,
+    filters: [{ name: 'Photoshop', extensions: ['psd'] }]
+  });
+  if (r.canceled || !r.filePath) return { canceled: true };
+  try {
+    const { writePsdBuffer } = require('ag-psd');
+    const img = (w, h, data) => ({ width: w, height: h, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) });
+    const psd = {
+      width: doc.width, height: doc.height,
+      imageData: img(doc.width, doc.height, doc.composite),
+      children: doc.groups.map((g) => ({
+        name: g.name, opened: true,
+        children: g.layers.map((l) => ({ name: l.name, left: l.left, top: l.top, blendMode: l.blend, imageData: img(l.width, l.height, l.data) }))
+      }))
+    };
+    await fs.promises.writeFile(r.filePath, writePsdBuffer(psd, { generateThumbnail: false }));
+    return { path: r.filePath };
+  } catch (err) { return { error: String((err && err.message) || err) }; }
+});
+
 ipcMain.handle('open-path', async (e, p) => { await shell.openPath(path.normalize(p)); });
 
 // Mở Windows Explorer và chọn sẵn file (file không còn thì mở thư mục chứa nó)

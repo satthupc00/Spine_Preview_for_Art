@@ -1,7 +1,7 @@
 {
   "name": "mondiro-spine-preview-for-art",
   "productName": "Mondiro Spine Preview for Art",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Xem file Spine 3.7.94 (json + ảnh rời), nhiều json chồng layer, tự cập nhật khi thay ảnh",
   "main": "main.js",
   "author": "Mondiro",
@@ -12,6 +12,7 @@
     "release": "electron-builder --win nsis --publish always"
   },
   "dependencies": {
+    "ag-psd": "^34.2.5",
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
@@ -21,8 +22,19 @@
   "build": {
     "appId": "com.mondiro.spinepreviewart",
     "productName": "Mondiro Spine Preview for Art",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "index.html", "style.css", "app.js", "whatsnew.json", "lib/**", "build/icon.png"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "style.css",
+      "app.js",
+      "whatsnew.json",
+      "lib/**",
+      "build/icon.png"
+    ],
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico"
@@ -35,7 +47,12 @@
       "createDesktopShortcut": true
     },
     "publish": [
-      { "provider": "github", "owner": "satthupc00", "repo": "Spine_Preview_for_Art", "releaseType": "release" }
+      {
+        "provider": "github",
+        "owner": "satthupc00",
+        "repo": "Spine_Preview_for_Art",
+        "releaseType": "release"
+      }
     ]
   }
 }
