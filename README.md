@@ -76,9 +76,15 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 
 ## Xuất PSD
 - Bấm **Xuất PSD** (Ctrl+Shift+E): xuất đúng khung đang hiện trên preview thành file .psd.
-- Mỗi layer json đang hiện là 1 group, mỗi slot đang có ảnh là 1 layer, đặt đúng vị trí và thứ tự vẽ như trong json
-  (đã tính xoay, scale, mesh biến dạng, màu, độ mờ ở khung đó). Layer json đang ẩn không được xuất.
-- Tên layer = tên ảnh (attachment). Blend mode của slot giữ trong PSD: Additive thành Linear Dodge, Multiply, Screen.
+- Mỗi layer json đang hiện là 1 group, bên trong xếp đúng thứ tự vẽ như trong json. Layer json đang ẩn không được xuất.
+- Mỗi ảnh là 1 **Smart Object**: bên trong là đúng file ảnh gốc trong thư mục images (khổ gốc, chưa xoay),
+  còn vị trí, scale, góc xoay (cả scale lệch trục) nằm ở transform của Smart Object. Art mở Smart Object ra sửa,
+  animator chỉ cần lấy ảnh đó thay lại. Ảnh dùng ở nhiều slot thì dùng chung 1 nội dung.
+- Mesh không bị biến dạng ở khung đó cũng thành Smart Object. Mesh đang bị biến dạng (deform, weight) và ảnh thiếu
+  thì xuất thành layer ảnh thường, đúng như preview (tên có thêm `(mesh)`).
+- **Clipping** thành group `Clip · <tên>` có layer mask đúng hình vùng clipping, chứa các slot bị cắt.
+- Độ mờ của slot thành Opacity của layer. Blend mode giữ lại: Additive thành Linear Dodge, Multiply, Screen.
+  Màu tint của slot không giữ trong Smart Object (app báo số slot có tint sau khi xuất).
 - 1 đơn vị Spine = 1 pixel, khổ PSD vừa khít các ảnh của khung đó.
 - Tên file gợi ý: `<tên json>_<animation>_f<số khung>.psd`, lưu cạnh file json (đổi được trong hộp thoại lưu).
 

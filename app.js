@@ -271,7 +271,7 @@ async function buildSet(jsonPath) {
       const t = new spine.webgl.GLTexture(ctx, v.img, false);
       t.setFilters(spine.TextureFilter.Linear, spine.TextureFilter.Linear);
       textures.push(t);
-      texOf.set(rel, { tex: t, w: v.img.width, h: v.img.height });
+      texOf.set(rel, { tex: t, w: v.img.width, h: v.img.height, img: v.img, file: v.file });
     } else {
       if (!phTex) { phTex = new spine.webgl.GLTexture(ctx, getPlaceholder(), false); textures.push(phTex); }
       texOf.set(rel, { tex: phTex, w: 0, h: 0, missing: true });
@@ -290,6 +290,8 @@ async function buildSet(jsonPath) {
     r._missing = !info || info.missing;
     r._path = path;
     r._key = P.norm(path).toLowerCase();
+    r._img = info && !info.missing ? info.img : null;     // ảnh gốc (để xuất PSD)
+    r._file = info && !info.missing ? info.file : null;
     return r;
   };
 
@@ -1362,6 +1364,82 @@ function trimAlpha(data, w, h) {
   return { x: x0, y: y0, w: tw, h: th, data: out };
 }
 
+// 4 góc ảnh gốc trên khung PSD (trên-trái, trên-phải, dưới-phải, dưới-trái) cho smart object.
+// Region: lấy thẳng 4 góc. Mesh: chỉ khi mesh không bị biến dạng (UV -> vị trí là phép biến đổi affine),
+// còn lại trả null để xuất thành layer ảnh thường.
+function smartCorners(slot, toDoc) {
+  const a = slot.getAttachment();
+  const r = a && a.region;
+  if (!r || !r._img || r._missing) return null;
+  if (a instanceof spine.RegionAttachment) {
+    attVerts(slot);
+    const v = _pv.v;   // thứ tự của Spine: dưới-trái, trên-trái, trên-phải, dưới-phải
+    return [toDoc(v[2], v[3]), toDoc(v[4], v[5]), toDoc(v[6], v[7]), toDoc(v[0], v[1])];
+  }
+  if (a instanceof spine.MeshAttachment) {
+    const n = attVerts(slot);
+    const uv = a.regionUVs;
+    if (!uv || uv.length < 6 || uv.length !== n) return null;
+    const pts = [];
+    for (let i = 0; i < n; i += 2) pts.push(toDoc(_pv.v[i], _pv.v[i + 1]).concat([uv[i], uv[i + 1]]));
+    // tìm 3 đỉnh không thẳng hàng để dựng phép affine UV -> khung PSD
+    let best = null, area = 0;
+    const step = Math.max(1, Math.floor(pts.length / 24));
+    for (let i = 0; i < pts.length; i += step) for (let j = i + 1; j < pts.length; j += step) for (let k = j + 1; k < pts.length; k += step) {
+      const A = pts[i], B = pts[j], C = pts[k];
+      const ar = Math.abs((B[2] - A[2]) * (C[3] - A[3]) - (C[2] - A[2]) * (B[3] - A[3]));
+      if (ar > area) { area = ar; best = [A, B, C]; }
+    }
+    if (!best || area < 1e-6) return null;
+    const [A, B, C] = best;
+    const du1 = B[2] - A[2], dv1 = B[3] - A[3], du2 = C[2] - A[2], dv2 = C[3] - A[3];
+    const det = du1 * dv2 - du2 * dv1;
+    const solve = (q1, q2) => [(q1 * dv2 - q2 * dv1) / det, (du1 * q2 - du2 * q1) / det];   // hệ số theo u, v
+    const [xu, xv] = solve(B[0] - A[0], C[0] - A[0]);
+    const [yu, yv] = solve(B[1] - A[1], C[1] - A[1]);
+    const map = (u, v) => [A[0] + xu * (u - A[2]) + xv * (v - A[3]), A[1] + yu * (u - A[2]) + yv * (v - A[3])];
+    for (const p of pts) {
+      const [x, y] = map(p[2], p[3]);
+      if (Math.abs(x - p[0]) > 0.75 || Math.abs(y - p[1]) > 0.75) return null;   // mesh đang bị biến dạng
+    }
+    return [map(0, 0), map(1, 0), map(1, 1), map(0, 1)];
+  }
+  return null;
+}
+
+// vẽ ảnh gốc theo 4 góc (hình bình hành) để làm ảnh hiển thị sẵn của smart object
+function drawSmartCache(img, c) {
+  const xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+  const L = Math.floor(Math.min(...xs)), T = Math.floor(Math.min(...ys));
+  const w = Math.max(1, Math.ceil(Math.max(...xs)) - L), h = Math.max(1, Math.ceil(Math.max(...ys)) - T);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  const iw = img.width, ih = img.height;
+  g.setTransform((c[1][0] - c[0][0]) / iw, (c[1][1] - c[0][1]) / iw, (c[3][0] - c[0][0]) / ih, (c[3][1] - c[0][1]) / ih, c[0][0] - L, c[0][1] - T);
+  g.drawImage(img, 0, 0);
+  return { left: L, top: T, width: w, height: h, data: g.getImageData(0, 0, w, h).data };
+}
+
+// vùng clipping thành mask (trắng = hiện) trên khung PSD
+function clipMask(slot, clip, toDoc) {
+  const n = clip.worldVerticesLength;
+  if (_pv.v.length < n) _pv.v = new Float32Array(n);
+  clip.computeWorldVertices(slot, 0, n, _pv.v, 0, 2);
+  const pts = [];
+  for (let i = 0; i < n; i += 2) pts.push(toDoc(_pv.v[i], _pv.v[i + 1]));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const L = Math.floor(Math.min(...xs)), T = Math.floor(Math.min(...ys));
+  const w = Math.max(1, Math.ceil(Math.max(...xs)) - L), h = Math.max(1, Math.ceil(Math.max(...ys)) - T);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fff';
+  g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(p[0] - L, p[1] - T) : g.moveTo(p[0] - L, p[1] - T)));
+  g.closePath(); g.fill();
+  return { left: L, top: T, right: L + w, bottom: T + h, data: g.getImageData(0, 0, w, h).data };
+}
+
 function buildPsd() {
   const vis = S.layers.filter((L) => L.ready && L.visible && L.skeleton);
   if (!vis.length) return { error: 'Chưa có layer json nào đang hiện để xuất' };
@@ -1380,6 +1458,7 @@ function buildPsd() {
   const W = x1 - x0, H = y1 - y0;
   const max = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 16384);
   if (W > max || H > max) return { error: 'Khung quá lớn (' + W + '×' + H + ' px), tối đa ' + max + ' px' };
+  const toDoc = (x, y) => [x - x0, y1 - y];   // toạ độ Spine (y lên trên) -> toạ độ PSD (y xuống dưới)
 
   // framebuffer tạm đúng kích thước khung
   const tex = gl.createTexture();
@@ -1405,7 +1484,9 @@ function buildPsd() {
   const clear = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
 
   const groups = [];
-  let composite = null, count = 0;
+  const files = new Map();   // đường dẫn ảnh gốc -> id nội dung smart object (ảnh dùng nhiều chỗ thì chung 1 nội dung)
+  let composite = null;
+  const stat = { smart: 0, raster: 0, clip: 0, tint: 0 };
   try {
     // ảnh gộp (để Photoshop và trình xem ảnh hiện thumbnail)
     clear();
@@ -1420,36 +1501,67 @@ function buildPsd() {
       const L = vis[gi];
       const slots = L.skeleton.drawOrder;
       const alphas = slots.map((s) => s.color.a);
-      const children = [];
+      const items = [];
+      let target = items, clipEnd = null;
       for (const slot of slots) {
-        const n = attVerts(slot);
-        if (!n || slotAlpha(L, slot) <= 0) continue;
-        let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
-        for (let i = 0; i < n; i += 2) {
-          const x = _pv.v[i] - x0, y = _pv.v[i + 1] - y0;
-          if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (y < sy0) sy0 = y; if (y > sy1) sy1 = y;
-        }
-        const rx = Math.max(0, Math.floor(sx0) - 1), ry = Math.max(0, Math.floor(sy0) - 1);
-        const rw = Math.min(W, Math.ceil(sx1) + 1) - rx, rh = Math.min(H, Math.ceil(sy1) + 1) - ry;
-        if (rw <= 0 || rh <= 0) continue;
-        // chỉ slot này hiện, slot khác trong suốt (vẫn giữ clipping)
-        for (const o of slots) if (o !== slot) o.color.a = 0;
-        clear();
-        renderer.begin();
-        renderer.drawSkeleton(L.skeleton, false);
-        renderer.end();
-        slots.forEach((o, i) => { o.color.a = alphas[i]; });
-        const t = trimAlpha(readRect(rx, ry, rw, rh), rw, rh);
-        if (!t) continue;
         const att = slot.getAttachment();
-        children.push({
-          name: att.name || slot.data.name,
-          left: rx + t.x, top: H - (ry + rh) + t.y, width: t.w, height: t.h, data: t.data,
-          blend: PSD_BLEND[slot.data.blendMode] || 'normal'
-        });
-        count++;
+        if (att instanceof spine.ClippingAttachment) {
+          // clipping -> group có layer mask, chứa các slot bị cắt
+          const m = clipMask(slot, att, toDoc);
+          const grp = { type: 'group', name: 'Clip · ' + (att.name || slot.data.name), mask: m, children: [] };
+          items.push(grp);
+          target = grp.children;
+          clipEnd = att.endSlot || null;
+          stat.clip++;
+          continue;
+        }
+        const n = attVerts(slot);
+        if (n && slotAlpha(L, slot) > 0) {
+          const blend = PSD_BLEND[slot.data.blendMode] || 'normal';
+          const name = att.name || slot.data.name;
+          const corners = smartCorners(slot, toDoc);
+          if (corners) {
+            // smart object: nội dung là ảnh gốc trong thư mục images, xoay/scale nằm ở transform
+            const r = att.region;
+            let fid = files.get(r._file);
+            if (!fid) { fid = 'f' + (files.size + 1); files.set(r._file, fid); }
+            const cache = drawSmartCache(r._img, corners);
+            const col = slot.color, ac = att.color;
+            if (col.r * ac.r < 0.999 || col.g * ac.g < 0.999 || col.b * ac.b < 0.999) stat.tint++;
+            target.push({
+              type: 'layer', name, blend, opacity: Math.min(1, slotAlpha(L, slot)),
+              left: cache.left, top: cache.top, width: cache.width, height: cache.height, data: cache.data,
+              smart: { fileId: fid, transform: [].concat(...corners), width: r._img.width, height: r._img.height }
+            });
+            stat.smart++;
+          } else {
+            // mesh đang biến dạng / ảnh thiếu: vẽ ra thành layer ảnh thường đúng như preview
+            let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+            for (let i = 0; i < n; i += 2) {
+              const x = _pv.v[i] - x0, y = _pv.v[i + 1] - y0;
+              if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (y < sy0) sy0 = y; if (y > sy1) sy1 = y;
+            }
+            const rx = Math.max(0, Math.floor(sx0) - 1), ry = Math.max(0, Math.floor(sy0) - 1);
+            const rw = Math.min(W, Math.ceil(sx1) + 1) - rx, rh = Math.min(H, Math.ceil(sy1) + 1) - ry;
+            if (rw > 0 && rh > 0) {
+              for (const o of slots) if (o !== slot) o.color.a = 0;   // chỉ slot này hiện
+              clear();
+              renderer.begin();
+              renderer.drawSkeleton(L.skeleton, false);
+              renderer.end();
+              slots.forEach((o, i) => { o.color.a = alphas[i]; });
+              const t = trimAlpha(readRect(rx, ry, rw, rh), rw, rh);
+              if (t) {
+                target.push({ type: 'layer', name: name + (att instanceof spine.MeshAttachment ? ' (mesh)' : ''), blend, opacity: 1,
+                  left: rx + t.x, top: H - (ry + rh) + t.y, width: t.w, height: t.h, data: t.data });
+                stat.raster++;
+              }
+            }
+          }
+        }
+        if (clipEnd && slot.data === clipEnd) { target = items; clipEnd = null; }
       }
-      groups.push({ name: stripExt(L.name), layers: children });
+      groups.push({ type: 'group', name: stripExt(L.name), children: items });
     }
   } finally {
     delete gl.blendFunc;   // trả lại hàm gốc của WebGL
@@ -1462,7 +1574,7 @@ function buildPsd() {
     cam.zoom = camSave.zoom;
     gl.viewport(0, 0, el.cv.width, el.cv.height);
   }
-  return { width: W, height: H, composite, groups, count };
+  return { width: W, height: H, composite, groups, stat, files: [...files].map(([path, id]) => ({ id, path: osPath(path), name: P.base(path) })) };
 }
 
 let psdBusy = false;
@@ -1484,7 +1596,9 @@ async function exportPsd() {
     const res = await window.api.exportPsd({ defaultPath: osPath(P.join((act || S.layers[0]).jsonDir, base + '.psd')), doc });
     if (!res || res.canceled) { toast('Đã huỷ xuất PSD'); return; }
     if (res.error) { toast('Không xuất được PSD: ' + res.error, 5000); return; }
-    toast('Đã xuất ' + P.base(res.path) + ' (' + doc.count + ' layer, ' + doc.width + '×' + doc.height + ' px)', 4000);
+    const st = doc.stat;
+    toast('Đã xuất ' + P.base(res.path) + ': ' + st.smart + ' smart object' + (st.raster ? ', ' + st.raster + ' layer ảnh thường (mesh biến dạng, ảnh thiếu)' : '') +
+      (st.clip ? ', ' + st.clip + ' mask' : '') + (st.tint ? '. ' + st.tint + ' slot có màu tint không giữ trong smart object' : ''), 6000);
   } finally {
     psdBusy = false;
     if (wasPlaying) { S.playing = true; syncPlayBtn(); }

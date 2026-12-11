@@ -211,14 +211,33 @@ ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
   if (r.canceled || !r.filePath) return { canceled: true };
   try {
     const { writePsdBuffer } = require('ag-psd');
+    const crypto = require('crypto');
     const img = (w, h, data) => ({ width: w, height: h, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) });
+    // nội dung smart object = file ảnh gốc trong thư mục images (giữ nguyên khổ ảnh, chưa xoay/scale)
+    const ids = new Map();
+    const linkedFiles = [];
+    for (const f of doc.files || []) {
+      const id = crypto.randomUUID();
+      ids.set(f.id, id);
+      const data = await fs.promises.readFile(path.normalize(f.path));
+      const ext = path.extname(f.name).toLowerCase() === '.png' ? 'png ' : 'JPEG';
+      linkedFiles.push({ id, name: f.name, type: ext, creator: '8BIM', data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+    }
+    const node = (n) => {
+      if (n.type === 'group') {
+        const g = { name: n.name, opened: true, children: n.children.map(node) };
+        if (n.mask) g.mask = { left: n.mask.left, top: n.mask.top, right: n.mask.right, bottom: n.mask.bottom, defaultColor: 0, imageData: img(n.mask.right - n.mask.left, n.mask.bottom - n.mask.top, n.mask.data) };
+        return g;
+      }
+      const l = { name: n.name, left: n.left, top: n.top, blendMode: n.blend, opacity: n.opacity == null ? 1 : n.opacity, imageData: img(n.width, n.height, n.data) };
+      if (n.smart) l.placedLayer = { id: ids.get(n.smart.fileId), placed: crypto.randomUUID(), type: 'raster', transform: n.smart.transform, width: n.smart.width, height: n.smart.height };
+      return l;
+    };
     const psd = {
       width: doc.width, height: doc.height,
       imageData: img(doc.width, doc.height, doc.composite),
-      children: doc.groups.map((g) => ({
-        name: g.name, opened: true,
-        children: g.layers.map((l) => ({ name: l.name, left: l.left, top: l.top, blendMode: l.blend, imageData: img(l.width, l.height, l.data) }))
-      }))
+      linkedFiles,
+      children: doc.groups.map(node)
     };
     await fs.promises.writeFile(r.filePath, writePsdBuffer(psd, { generateThumbnail: false }));
     return { path: r.filePath };

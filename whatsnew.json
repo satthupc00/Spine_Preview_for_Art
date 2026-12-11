@@ -1,9 +1,13 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "date": "2026-12-11",
   "new": [
-    "Update quyền Admin"
+    "Xuất PSD: mỗi ảnh là 1 Smart Object chứa đúng ảnh gốc trong thư mục images, scale và góc xoay giữ trong transform của Smart Object",
+    "Xuất PSD: vùng clipping thành group có layer mask"
   ],
-  "improved": [],
+  "improved": [
+    "Ảnh dùng ở nhiều slot thì dùng chung 1 nội dung Smart Object, sửa 1 chỗ là cập nhật mọi chỗ",
+    "Độ mờ của slot ghi thành Opacity của layer"
+  ],
   "fixed": []
 }
