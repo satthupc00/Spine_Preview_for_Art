@@ -1327,6 +1327,17 @@ function attVerts(slot) {
   }
   return 0;
 }
+// slot bị thu về 0 (bone scale 0...) thì không còn kích thước để đặt vào PSD
+function slotSize(slot) {
+  const n = attVerts(slot);
+  if (!n) return 0;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i += 2) {
+    const x = _pv.v[i], y = _pv.v[i + 1];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return Math.min(x1 - x0, y1 - y0);
+}
 function slotAlpha(L, slot) { return slot.color.a * L.skeleton.color.a * ((slot.getAttachment() || {}).color || { a: 1 }).a; }
 
 // đọc 1 vùng của framebuffer, lật lại theo chiều Photoshop (trên -> dưới), bỏ nhân alpha
@@ -1572,6 +1583,7 @@ function buildPsd() {
   // khung bao của mọi slot đang có ảnh
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const L of vis) for (const slot of L.skeleton.drawOrder) {
+    if (slotAlpha(L, slot) <= 0 || slotSize(slot) < 0.5) continue;   // slot đang tắt không tính vào khổ PSD
     const n = attVerts(slot);
     for (let i = 0; i < n; i += 2) {
       const x = _pv.v[i], y = _pv.v[i + 1];
@@ -1633,7 +1645,7 @@ function buildPsd() {
   const groups = [];
   const files = new Map();   // đường dẫn ảnh gốc -> id nội dung smart object (ảnh dùng nhiều chỗ thì chung 1 nội dung)
   let composite = null;
-  const stat = { smart: 0, warp: 0, raster: 0, clip: 0, tint: 0, dark: 0 };
+  const stat = { smart: 0, warp: 0, raster: 0, clip: 0, tint: 0, dark: 0, hidden: 0 };
   try {
     // ảnh gộp (để Photoshop và trình xem ảnh hiện thumbnail)
     clear();
@@ -1662,8 +1674,10 @@ function buildPsd() {
           stat.clip++;
           continue;
         }
-        const n = attVerts(slot);
-        if (n && slotAlpha(L, slot) > 0) {
+        // slot alpha 0 (đang tắt bằng màu) vẫn xuất nhưng tắt mắt; slot bị thu về 0 thì bỏ
+        const n = slotSize(slot) >= 0.5 ? attVerts(slot) : 0;
+        const off = slotAlpha(L, slot) <= 0;
+        if (n) {
           const blend = PSD_BLEND[slot.data.blendMode] || 'normal';
           // tên layer = đường dẫn ảnh trong thư mục images (vd light_fbf/light_fbf_9), để script Photoshop
           // xuất lại đúng chỗ; ảnh không có đường dẫn thì dùng tên attachment
@@ -1686,13 +1700,14 @@ function buildPsd() {
               if (tinted) stat.tint++;
               if (slot.darkColor) stat.dark++;
               target.push({
-                type: 'layer', name, blend, opacity: Math.min(1, slotAlpha(L, slot)),
+                type: 'layer', name, blend, opacity: off ? 1 : Math.min(1, slotAlpha(L, slot)), hidden: off,
                 left: cache.left, top: cache.top, width: cache.width, height: cache.height, data: cache.data,
                 smart: { fileId: fid, transform: [].concat(...(corners || mw.corners)), width: r._img.width, height: r._img.height, warp: mw ? mw.warp : null },
                 tint: tinted ? tint : null
               });
               stat.smart++;
               if (mw) stat.warp++;
+              if (off) stat.hidden++;
             }
           } else {
             // mesh đang biến dạng / ảnh thiếu: vẽ ra thành layer ảnh thường đúng như preview
@@ -1705,6 +1720,7 @@ function buildPsd() {
             const rw = Math.min(W, Math.ceil(sx1) + 1) - rx, rh = Math.min(H, Math.ceil(sy1) + 1) - ry;
             if (rw > 0 && rh > 0) {
               for (const o of slots) if (o !== slot) o.color.a = 0;   // chỉ slot này hiện
+              if (off) slot.color.a = 1;
               clear();
               renderer.begin();
               renderer.drawSkeleton(L.skeleton, false);
@@ -1712,7 +1728,8 @@ function buildPsd() {
               slots.forEach((o, i) => { o.color.a = alphas[i]; });
               const t = trimAlpha(readRect(rx, ry, rw, rh), rw, rh);
               if (t) {
-                target.push({ type: 'layer', name: name + (att instanceof spine.MeshAttachment ? ' (mesh)' : ''), blend, opacity: 1,
+                if (off) stat.hidden++;
+                target.push({ type: 'layer', name: name + (att instanceof spine.MeshAttachment ? ' (mesh)' : ''), blend, opacity: 1, hidden: off,
                   left: rx + t.x, top: H - (ry + rh) + t.y, width: t.w, height: t.h, data: t.data });
                 stat.raster++;
               }
@@ -1758,7 +1775,7 @@ async function exportPsd() {
     if (res.error) { toast('Không xuất được PSD: ' + res.error, 5000); return; }
     const st = doc.stat;
     toast('Đã xuất ' + P.base(res.path) + ': ' + st.smart + ' smart object' + (st.warp ? ' (' + st.warp + ' mesh dùng Warp)' : '') + (st.raster ? ', ' + st.raster + ' layer ảnh thường (mesh gấp/chồng, ảnh thiếu)' : '') +
-      (st.clip ? ', ' + st.clip + ' mask' : '') + (st.tint ? ', ' + st.tint + ' Color Overlay cho tint' : '') + (st.dark ? '. ' + st.dark + ' slot có Tint Black không giữ được' : ''), 6000);
+      (st.clip ? ', ' + st.clip + ' mask' : '') + (st.hidden ? ', ' + st.hidden + ' layer tắt mắt (slot alpha 0)' : '') + (st.tint ? ', ' + st.tint + ' Color Overlay cho tint' : '') + (st.dark ? '. ' + st.dark + ' slot có Tint Black không giữ được' : ''), 6000);
   } finally {
     psdBusy = false;
     if (wasPlaying) { S.playing = true; syncPlayBtn(); }

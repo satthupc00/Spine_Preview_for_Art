@@ -84,6 +84,8 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
   (lưới 10×10 ô, cần Photoshop 2020 trở lên), transform vẫn giữ scale và góc xoay gần đúng nhất. Ảnh bên trong vẫn là ảnh gốc.
 - Mesh bị gấp hoặc tự chồng lên nhau (Warp không diễn tả được, lệch quá 2 px) và ảnh thiếu thì xuất thành layer ảnh thường,
   đúng như preview (tên có thêm `(mesh)`).
+- Slot đang tắt: không có attachment hoặc bị thu về 0 (scale 0) thì không xuất; slot ẩn bằng alpha 0 thì xuất thành
+  layer **tắt mắt** (opacity 100%), bật mắt lên là thấy ảnh. Khổ PSD chỉ tính theo các slot đang hiện.
 - **Clipping** thành group `Clip · <tên>` có layer mask đúng hình vùng clipping, chứa các slot bị cắt.
 - Độ mờ của slot thành Opacity của layer. Blend mode giữ lại: Additive thành Linear Dodge, Multiply, Screen.
   Slot có màu tint: layer có hiệu ứng **Color Overlay** chế độ Multiply đúng màu tint (tắt hiệu ứng là thấy ảnh gốc).
