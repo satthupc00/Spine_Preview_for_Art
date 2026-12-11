@@ -1,9 +1,8 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "date": "2026-12-11",
   "new": [
-    "Nút Xuất PSD (Ctrl+Shift+E): xuất khung đang xem thành file PSD, mỗi json là 1 group, mỗi slot là 1 layer, giữ đúng vị trí và thứ tự vẽ",
-    "Layer PSD giữ blend mode của slot (Additive thành Linear Dodge, Multiply, Screen)"
+    "Update quyền Admin"
   ],
   "improved": [],
   "fixed": []

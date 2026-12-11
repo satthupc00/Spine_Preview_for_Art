@@ -7,6 +7,35 @@ Lưu đè ảnh trong Photoshop là app tự cập nhật ngay.
 Tải file `Mondiro_Spine_Preview_for_Art_Setup_x.y.z.exe` ở mục **Releases** của repo rồi nhấp đôi để cài.
 App tự kiểm tra bản mới mỗi lần mở (nút mũi tên xoay góc phải trên).
 
+## Quản lý quyền sử dụng (key)
+
+App **dùng chung key với Spine Preview và Mondiro Toolbox**: danh sách key nằm ở `access/keys.json` trong repo
+`satthupc00/Spine_Preview`. Đồng nghiệp đã có key `SPV-...` thì nhập luôn key đó vào app này.
+Thu hồi hoặc xóa key ở bảng Admin của bất kỳ app nào trong 3 app sẽ khóa cả 3. Giới hạn số máy cũng tính chung:
+1 máy tính chỉ chiếm 1 chỗ dù đăng nhập ở app nào.
+
+### Lần đầu: tạo GitHub token cho Admin
+
+1. Vào GitHub → ảnh đại diện → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Đặt tên (ví dụ `Spine Preview Admin`) và chọn thời hạn. Dùng lại token đã tạo cho Spine Preview cũng được.
+3. **Repository access** → **Only select repositories** → chọn `Spine_Preview`.
+4. **Permissions** → **Contents** → **Read and write**.
+5. Bấm **Generate token** rồi copy token (bắt đầu bằng `github_pat_`).
+
+### Dùng bảng Admin
+
+- Mở bảng Admin bằng phím tắt riêng (chỉ Mondiro biết) → dán token → **Đăng nhập Admin**.
+  Token được mã hóa và chỉ lưu trên máy bạn, mỗi app cần đăng nhập Admin 1 lần. Máy đã đăng nhập Admin thì luôn dùng được app.
+- **Tạo key mới**: nhập tên đồng nghiệp, số máy được dùng → **+ Tạo key mới**. Ở dòng của người đó bấm **Hiện** hoặc **Copy** để lấy key.
+- **Quản lý máy**: xem các máy đang dùng key, đổi số máy tối đa, gỡ máy cũ để nhường chỗ.
+- **Thu hồi**: khóa tạm, có thể **Mở lại** sau. **Xóa**: xóa hẳn, key đó không dùng lại được.
+- Sau khi thu hồi hoặc xóa, máy kia sẽ bị khóa trong khoảng **15–20 phút** (hoặc ngay lần mở app tiếp theo).
+
+> **Lưu ý:**
+> - Tên và ghi chú của key hiện công khai trong `access/keys.json` trên GitHub. Bản thân key thì không lộ, vì file chỉ lưu mã băm.
+> - Nếu mất mạng, máy đã kích hoạt vẫn dùng được thêm **7 ngày** kể từ lần kiểm tra thành công gần nhất.
+> - Đây là cách khóa mức cơ bản cho nội bộ team, đủ để chặn người dùng thông thường, nhưng không chống được người cố tình sửa app.
+
 ## Chạy từ source
 1. Cài Node.js (bản LTS) nếu máy chưa có.
 2. Nhấp đôi `run.bat`. Lần đầu sẽ tự cài thư viện, mất vài phút.
