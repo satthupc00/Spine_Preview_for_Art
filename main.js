@@ -229,9 +229,23 @@ ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
         if (n.mask) g.mask = { left: n.mask.left, top: n.mask.top, right: n.mask.right, bottom: n.mask.bottom, defaultColor: 0, imageData: img(n.mask.right - n.mask.left, n.mask.bottom - n.mask.top, n.mask.data) };
         return g;
       }
-      const l = { name: n.name, left: n.left, top: n.top, blendMode: n.blend, opacity: n.opacity == null ? 1 : n.opacity, imageData: img(n.width, n.height, n.data) };
+      const l = { name: n.name, left: n.left, top: n.top, blendMode: n.blend, opacity: n.opacity == null ? 1 : n.opacity, hidden: !!n.hidden, imageData: img(n.width, n.height, n.data) };
       if (n.tint) l.effects = { solidFill: [{ enabled: true, present: true, showInDialog: true, blendMode: 'multiply', opacity: 1, color: { r: n.tint[0], g: n.tint[1], b: n.tint[2] } }] };
-      if (n.smart) l.placedLayer = { id: ids.get(n.smart.fileId), placed: crypto.randomUUID(), type: 'raster', transform: n.smart.transform, width: n.smart.width, height: n.smart.height };
+      if (n.smart) {
+        const sm = n.smart;
+        l.placedLayer = { id: ids.get(sm.fileId), placed: crypto.randomUUID(), type: 'raster', transform: sm.transform, width: sm.width, height: sm.height };
+        if (sm.warp) {
+          // mesh biến dạng: lưới Warp tuỳ ý (Photoshop 2020+), toạ độ theo pixel của ảnh gốc, transform áp sau
+          const px = (v) => ({ units: 'Pixels', value: v });
+          l.placedLayer.nonAffineTransform = sm.transform.slice();
+          l.placedLayer.warp = {
+            style: 'custom', value: 0, perspective: 0, perspectiveOther: 0, rotate: 'horizontal',
+            bounds: { top: px(0), left: px(0), bottom: px(sm.height), right: px(sm.width) },
+            uOrder: 4, vOrder: 4, deformNumRows: sm.warp.rows, deformNumCols: sm.warp.cols,
+            customEnvelopeWarp: { quiltSliceX: sm.warp.sliceX, quiltSliceY: sm.warp.sliceY, meshPoints: sm.warp.points }
+          };
+        }
+      }
       return l;
     };
     const psd = {

@@ -80,8 +80,12 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 - Mỗi ảnh là 1 **Smart Object**: bên trong là đúng file ảnh gốc trong thư mục images (khổ gốc, chưa xoay),
   còn vị trí, scale, góc xoay (cả scale lệch trục) nằm ở transform của Smart Object. Art mở Smart Object ra sửa,
   animator chỉ cần lấy ảnh đó thay lại. Ảnh dùng ở nhiều slot thì dùng chung 1 nội dung.
-- Mesh không bị biến dạng ở khung đó cũng thành Smart Object. Mesh đang bị biến dạng (deform, weight) và ảnh thiếu
-  thì xuất thành layer ảnh thường, đúng như preview (tên có thêm `(mesh)`).
+- Mesh cũng thành Smart Object. Mesh đang bị biến dạng (key deform, weight) thì hình dạng nằm ở **Warp** của Smart Object
+  (lưới 10×10 ô, cần Photoshop 2020 trở lên), transform vẫn giữ scale và góc xoay gần đúng nhất. Ảnh bên trong vẫn là ảnh gốc.
+- Mesh bị gấp hoặc tự chồng lên nhau (Warp không diễn tả được, lệch quá 2 px) và ảnh thiếu thì xuất thành layer ảnh thường,
+  đúng như preview (tên có thêm `(mesh)`).
+- Slot đang tắt: không có attachment hoặc bị thu về 0 (scale 0) thì không xuất; slot ẩn bằng alpha 0 thì xuất thành
+  layer **tắt mắt** (opacity 100%), bật mắt lên là thấy ảnh. Khổ PSD chỉ tính theo các slot đang hiện.
 - **Clipping** thành group `Clip · <tên>` có layer mask đúng hình vùng clipping, chứa các slot bị cắt.
 - Độ mờ của slot thành Opacity của layer. Blend mode giữ lại: Additive thành Linear Dodge, Multiply, Screen.
   Slot có màu tint: layer có hiệu ứng **Color Overlay** chế độ Multiply đúng màu tint (tắt hiệu ứng là thấy ảnh gốc).

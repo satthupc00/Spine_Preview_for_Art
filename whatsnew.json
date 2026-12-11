@@ -1,11 +1,14 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "date": "2026-12-11",
   "new": [
-    "Script Photoshop (Cài đặt > Script Photoshop): xuất lại toàn bộ ảnh gốc từ file PSD do app xuất, giữ đúng màu gốc, không dính tint hay Color Overlay"
+    "Xuất PSD: mesh bị biến dạng (key deform, weight) thành Smart Object có Warp, bên trong vẫn là ảnh gốc (cần Photoshop 2020 trở lên)",
+    "Xuất PSD: slot ẩn bằng alpha 0 thành layer tắt mắt, bật mắt lên là thấy ảnh"
   ],
   "improved": [
-    "Xuất PSD: tên layer là đường dẫn ảnh trong thư mục images (vd fx/spark), để script xuất lại đúng thư mục con"
+    "Khổ PSD chỉ tính theo các slot đang hiện"
   ],
-  "fixed": []
+  "fixed": [
+    "Xuất PSD: slot bị thu về 0 (bone scale 0) không còn bị xuất thành layer 1 pixel đang bật mắt"
+  ]
 }
