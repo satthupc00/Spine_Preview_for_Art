@@ -1474,6 +1474,117 @@ const BZ_INV = (() => {
   return A.map((r) => r.slice(4));
 })();
 const bern = (t) => [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+const dbern = (t) => [-3 * (1 - t) ** 2, 3 * (1 - t) ** 2 - 6 * t * (1 - t), 6 * t * (1 - t) - 3 * t * t, 3 * t * t];   // đạo hàm theo t
+
+// mesh chỉ dùng 1 phần ảnh (phần đặc của ảnh nằm ngoài viền mesh) -> cần mask đúng hình mesh,
+// vì Smart Object hiện nguyên ảnh còn Spine chỉ vẽ phần trong mesh
+const _hullNeed = new WeakMap();
+function meshNeedsMask(a) {
+  if (_hullNeed.has(a)) return _hullNeed.get(a);
+  let need = false;
+  const img = a.region && a.region._img, uv = a.regionUVs, tri = a.triangles;
+  if (img && uv && tri) {
+    const w = img.width, h = img.height;
+    const c1 = document.createElement('canvas'); c1.width = w; c1.height = h;
+    const g1 = c1.getContext('2d'); g1.drawImage(img, 0, 0);
+    const alpha = g1.getImageData(0, 0, w, h).data;
+    const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
+    const g2 = c2.getContext('2d'); g2.fillStyle = '#fff'; g2.strokeStyle = '#fff'; g2.lineWidth = 1;
+    g2.beginPath();
+    for (let i = 0; i < tri.length; i += 3) {
+      g2.moveTo(uv[tri[i] * 2] * w, uv[tri[i] * 2 + 1] * h);
+      g2.lineTo(uv[tri[i + 1] * 2] * w, uv[tri[i + 1] * 2 + 1] * h);
+      g2.lineTo(uv[tri[i + 2] * 2] * w, uv[tri[i + 2] * 2 + 1] * h);
+      g2.closePath();
+    }
+    g2.fill(); g2.stroke();
+    const hull = g2.getImageData(0, 0, w, h).data;
+    let solid = 0, out = 0;
+    for (let i = 3; i < alpha.length; i += 4) if (alpha[i] >= 128) { solid++; if (hull[i] < 128) out++; }
+    need = solid > 0 && out / solid > 0.01;
+  }
+  _hullNeed.set(a, need);
+  return need;
+}
+// mask (trắng = hiện) đúng hình các tam giác mesh trên khung PSD
+function meshMask(slot, toDoc) {
+  const a = slot.getAttachment(), tri = a.triangles;
+  const n = attVerts(slot);
+  const pts = [];
+  for (let i = 0; i < n; i += 2) pts.push(toDoc(_pv.v[i], _pv.v[i + 1]));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const L = Math.floor(Math.min(...xs)) - 1, T = Math.floor(Math.min(...ys)) - 1;
+  const w = Math.max(1, Math.ceil(Math.max(...xs)) - L + 1), h = Math.max(1, Math.ceil(Math.max(...ys)) - T + 1);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineWidth = 0.75;
+  g.beginPath();
+  for (let i = 0; i < tri.length; i += 3) {
+    const p0 = pts[tri[i]], p1 = pts[tri[i + 1]], p2 = pts[tri[i + 2]];
+    g.moveTo(p0[0] - L, p0[1] - T); g.lineTo(p1[0] - L, p1[1] - T); g.lineTo(p2[0] - L, p2[1] - T); g.closePath();
+  }
+  g.fill(); g.stroke();   // viền mảnh để không hở khe giữa các tam giác
+  return { left: L, top: T, right: L + w, bottom: T + h, data: g.getImageData(0, 0, w, h).data };
+}
+
+// dựng lưới Warp K x K ô: lấy mẫu, tính điểm điều khiển để mặt Bezier đi qua điểm mẫu,
+// rồi kiểm tra sai số ở các đỉnh mesh và kiểm tra lưới không tự gập
+function buildWarpGrid(K, iw, ih, field, inv, fwd, U, P) {
+  const G = 3 * K + 1;
+  const S = [];
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const d = field(i / (G - 1) * iw, j / (G - 1) * ih);
+    S.push(inv(d[0], d[1]));   // về toạ độ ảnh gốc (trước transform)
+  }
+  // mỗi ô: C = Binv * S * Binv^T (cạnh chung giữa các ô chỉ phụ thuộc điểm mẫu trên cạnh nên khớp nhau)
+  const C = S.map((p) => p.slice());
+  for (let pj = 0; pj < K; pj++) for (let pi = 0; pi < K; pi++) {
+    for (let c = 0; c < 2; c++) {
+      const s4 = [0, 1, 2, 3].map((a2) => [0, 1, 2, 3].map((b2) => S[(3 * pj + a2) * G + 3 * pi + b2][c]));
+      const tmp = BZ_INV.map((row) => [0, 1, 2, 3].map((b2) => row[0] * s4[0][b2] + row[1] * s4[1][b2] + row[2] * s4[2][b2] + row[3] * s4[3][b2]));
+      for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
+        C[(3 * pj + a2) * G + 3 * pi + b2][c] = tmp[a2][0] * BZ_INV[b2][0] + tmp[a2][1] * BZ_INV[b2][1] + tmp[a2][2] * BZ_INV[b2][2] + tmp[a2][3] * BZ_INV[b2][3];
+      }
+    }
+  }
+  const evalC = (x, y) => {   // điểm trong ảnh gốc -> sau Warp (vẫn toạ độ ảnh gốc)
+    const fu = Math.min(K - 1e-9, Math.max(0, x / iw * K)), fv = Math.min(K - 1e-9, Math.max(0, y / ih * K));
+    const pi = Math.floor(fu), pj = Math.floor(fv);
+    const bu = bern(fu - pi), bv = bern(fv - pj);
+    let X = 0, Y = 0;
+    for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
+      const w = bv[a2] * bu[b2], q = C[(3 * pj + a2) * G + 3 * pi + b2];
+      X += w * q[0]; Y += w * q[1];
+    }
+    return [X, Y];
+  };
+  let err = 0;
+  for (let i = 0; i < U.length; i++) {
+    const q = evalC(U[i][0], U[i][1]);
+    const f = fwd(q[0], q[1]);
+    err = Math.max(err, Math.hypot(f[0] - P[i][0], f[1] - P[i][1]));
+  }
+  if (!(err <= WARP_MAX_ERR)) return { ok: false };
+  // lưới trong toạ độ ảnh gốc phải giữ chiều ở mọi chỗ: tính định thức Jacobian đúng của mặt Bezier
+  // (ảnh gốc không biến dạng = 1). Dưới 0.08 là sắp gập hoặc đã gập -> không dùng lưới này
+  const N = Math.max(120, 12 * K);
+  const su = K / iw, sv = K / ih;
+  for (let j = 0; j <= N; j++) {
+    const fv = Math.min(K - 1e-9, j / N * K), pj = Math.floor(fv), tv = fv - pj;
+    const bv = bern(tv), dv = dbern(tv);
+    for (let i = 0; i <= N; i++) {
+      const fu = Math.min(K - 1e-9, i / N * K), pi = Math.floor(fu), tu = fu - pi;
+      const bu = bern(tu), du = dbern(tu);
+      let xu = 0, yu = 0, xv = 0, yv = 0;
+      for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
+        const q = C[(3 * pj + a2) * G + 3 * pi + b2];
+        const wu = bv[a2] * du[b2], wv = dv[a2] * bu[b2];
+        xu += wu * q[0]; yu += wu * q[1]; xv += wv * q[0]; yv += wv * q[1];
+      }
+      if (!((xu * yv - xv * yu) * su * sv > 0.08)) return { ok: false };
+    }
+  }
+  return { ok: true, C, err };
+}
 
 function meshWarp(slot, toDoc) {
   const a = slot.getAttachment();
@@ -1509,65 +1620,52 @@ function meshWarp(slot, toDoc) {
   if (Math.abs(det) < 1e-9) return null;
   const inv = (X, Y) => { const dx = X - kx[2], dy = Y - ky[2]; return [(ky[1] * dx - kx[1] * dy) / det, (-ky[0] * dx + kx[0] * dy) / det]; };
 
-  // vị trí trên khung PSD của 1 điểm trong ảnh gốc: nội suy theo tam giác chứa nó
-  // (ngoài mesh thì kéo dài theo tam giác gần nhất, vùng đó trong suốt nên không lộ)
+  // tam giác của mesh phải cùng chiều với ảnh gốc; mesh tự gập (tam giác bị lật) thì Warp không diễn tả được
   const T = [];
+  let flipped = 0;
   for (let i = 0; i < tri.length; i += 3) {
     const A0 = U[tri[i]], B0 = U[tri[i + 1]], C0 = U[tri[i + 2]];
     const d = (B0[1] - C0[1]) * (A0[0] - C0[0]) + (C0[0] - B0[0]) * (A0[1] - C0[1]);
-    if (Math.abs(d) > 1e-9) T.push([tri[i], tri[i + 1], tri[i + 2], d]);
+    if (Math.abs(d) <= 1e-9) continue;
+    T.push([tri[i], tri[i + 1], tri[i + 2], d]);
+    const Pa = P[tri[i]], Pb = P[tri[i + 1]], Pc = P[tri[i + 2]];
+    const dd = (Pb[1] - Pc[1]) * (Pa[0] - Pc[0]) + (Pc[0] - Pb[0]) * (Pa[1] - Pc[1]);
+    if (Math.abs(dd) > 0.25 && Math.sign(dd) !== Math.sign(d) * Math.sign(det)) flipped++;
   }
-  if (!T.length) return null;
+  if (!T.length || flipped) return null;
+
+  // vị trí trên khung PSD của 1 điểm trong ảnh gốc: trong mesh thì nội suy theo tam giác chứa nó;
+  // ngoài mesh (vùng trong suốt) thì lấy phép affine chung + độ lệch trung bình của các đỉnh gần đó,
+  // để lưới mềm, không bị vặn gập (Photoshop báo lỗi Transform khi lưới Warp tự gập)
+  const D = U.map((u, i) => { const f = fwd(u[0], u[1]); return [P[i][0] - f[0], P[i][1] - f[1]]; });
+  const diag2 = iw * iw + ih * ih;
   const field = (x, y) => {
-    let best = null, score = -Infinity;
     for (const t of T) {
       const A0 = U[t[0]], B0 = U[t[1]], C0 = U[t[2]];
       const l0 = ((B0[1] - C0[1]) * (x - C0[0]) + (C0[0] - B0[0]) * (y - C0[1])) / t[3];
       const l1 = ((C0[1] - A0[1]) * (x - C0[0]) + (A0[0] - C0[0]) * (y - C0[1])) / t[3];
       const l2 = 1 - l0 - l1;
-      const m = Math.min(l0, l1, l2);
-      if (m > score) { score = m; best = [t, l0, l1, l2]; if (m >= 0) break; }
-    }
-    const [t, l0, l1, l2] = best;
-    return [P[t[0]][0] * l0 + P[t[1]][0] * l1 + P[t[2]][0] * l2, P[t[0]][1] * l0 + P[t[1]][1] * l1 + P[t[2]][1] * l2];
-  };
-
-  // lấy mẫu trên lưới (3*ô+1) điểm mỗi cạnh, đổi về toạ độ ảnh gốc trước transform
-  const K = WARP_CELLS, G = 3 * K + 1;
-  const S = [];
-  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-    const d = field(i / (G - 1) * iw, j / (G - 1) * ih);
-    S.push(inv(d[0], d[1]));
-  }
-  // điểm điều khiển: mỗi ô C = Binv * S * Binv^T (cạnh chung giữa các ô chỉ phụ thuộc điểm mẫu trên cạnh nên khớp nhau)
-  const C = S.map((p) => p.slice());
-  for (let pj = 0; pj < K; pj++) for (let pi = 0; pi < K; pi++) {
-    for (let c = 0; c < 2; c++) {
-      const s4 = [0, 1, 2, 3].map((a2) => [0, 1, 2, 3].map((b2) => S[(3 * pj + a2) * G + 3 * pi + b2][c]));
-      const tmp = BZ_INV.map((row) => [0, 1, 2, 3].map((b2) => row[0] * s4[0][b2] + row[1] * s4[1][b2] + row[2] * s4[2][b2] + row[3] * s4[3][b2]));
-      for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
-        C[(3 * pj + a2) * G + 3 * pi + b2][c] = tmp[a2][0] * BZ_INV[b2][0] + tmp[a2][1] * BZ_INV[b2][1] + tmp[a2][2] * BZ_INV[b2][2] + tmp[a2][3] * BZ_INV[b2][3];
+      if (l0 >= -1e-6 && l1 >= -1e-6 && l2 >= -1e-6) {
+        return [P[t[0]][0] * l0 + P[t[1]][0] * l1 + P[t[2]][0] * l2, P[t[0]][1] * l0 + P[t[1]][1] * l1 + P[t[2]][1] * l2];
       }
     }
-  }
-  // kiểm tra: đặt từng đỉnh mesh qua Warp + transform, so với vị trí thật
-  const evalAt = (x, y) => {
-    const fu = Math.min(K - 1e-9, Math.max(0, x / iw * K)), fv = Math.min(K - 1e-9, Math.max(0, y / ih * K));
-    const pi = Math.floor(fu), pj = Math.floor(fv);
-    const bu = bern(fu - pi), bv = bern(fv - pj);
-    let X = 0, Y = 0;
-    for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
-      const w = bv[a2] * bu[b2], q = C[(3 * pj + a2) * G + 3 * pi + b2];
-      X += w * q[0]; Y += w * q[1];
+    let sw = 0, dx = 0, dy = 0;
+    for (let i = 0; i < U.length; i++) {
+      const d2 = (U[i][0] - x) ** 2 + (U[i][1] - y) ** 2 + diag2 * 1e-6;
+      const w = 1 / (d2 * d2);
+      sw += w; dx += w * D[i][0]; dy += w * D[i][1];
     }
-    return fwd(X, Y);
+    const f = fwd(x, y);
+    return [f[0] + dx / sw, f[1] + dy / sw];
   };
-  let err = 0;
-  for (let i = 0; i < U.length; i++) {
-    const q = evalAt(U[i][0], U[i][1]);
-    err = Math.max(err, Math.hypot(q[0] - P[i][0], q[1] - P[i][1]));
+
+  // thử lưới 10x10, còn gập hoặc lệch thì thử lưới thưa hơn (mềm hơn)
+  let K = 0, G = 0, C = null, err = 0;
+  for (const k of [WARP_CELLS, 8, 6, 4]) {
+    const r = buildWarpGrid(k, iw, ih, field, inv, fwd, U, P);
+    if (r.ok) { K = k; G = 3 * k + 1; C = r.C; err = r.err; break; }
   }
-  if (!(err <= WARP_MAX_ERR)) return null;
+  if (!C) return null;
   const slice = (len) => Array.from({ length: K + 1 }, (_, i) => i / K * len);
   return {
     corners: [fwd(0, 0), fwd(iw, 0), fwd(iw, ih), fwd(0, ih)],
@@ -1645,7 +1743,7 @@ function buildPsd() {
   const groups = [];
   const files = new Map();   // đường dẫn ảnh gốc -> id nội dung smart object (ảnh dùng nhiều chỗ thì chung 1 nội dung)
   let composite = null;
-  const stat = { smart: 0, warp: 0, raster: 0, clip: 0, tint: 0, dark: 0, hidden: 0 };
+  const stat = { smart: 0, warp: 0, raster: 0, clip: 0, tint: 0, dark: 0, hidden: 0, hull: 0 };
   try {
     // ảnh gộp (để Photoshop và trình xem ảnh hiện thumbnail)
     clear();
@@ -1703,6 +1801,7 @@ function buildPsd() {
                 type: 'layer', name, blend, opacity: off ? 1 : Math.min(1, slotAlpha(L, slot)), hidden: off,
                 left: cache.left, top: cache.top, width: cache.width, height: cache.height, data: cache.data,
                 smart: { fileId: fid, transform: [].concat(...(corners || mw.corners)), width: r._img.width, height: r._img.height, warp: mw ? mw.warp : null },
+                mask: att instanceof spine.MeshAttachment && meshNeedsMask(att) ? (stat.hull++, meshMask(slot, toDoc)) : null,
                 tint: tinted ? tint : null
               });
               stat.smart++;
@@ -1775,7 +1874,7 @@ async function exportPsd() {
     if (res.error) { toast('Không xuất được PSD: ' + res.error, 5000); return; }
     const st = doc.stat;
     toast('Đã xuất ' + P.base(res.path) + ': ' + st.smart + ' smart object' + (st.warp ? ' (' + st.warp + ' mesh dùng Warp)' : '') + (st.raster ? ', ' + st.raster + ' layer ảnh thường (mesh gấp/chồng, ảnh thiếu)' : '') +
-      (st.clip ? ', ' + st.clip + ' mask' : '') + (st.hidden ? ', ' + st.hidden + ' layer tắt mắt (slot alpha 0)' : '') + (st.tint ? ', ' + st.tint + ' Color Overlay cho tint' : '') + (st.dark ? '. ' + st.dark + ' slot có Tint Black không giữ được' : ''), 6000);
+      (st.clip ? ', ' + st.clip + ' mask clipping' : '') + (st.hull ? ', ' + st.hull + ' mask hình mesh' : '') + (st.hidden ? ', ' + st.hidden + ' layer tắt mắt (slot alpha 0)' : '') + (st.tint ? ', ' + st.tint + ' Color Overlay cho tint' : '') + (st.dark ? '. ' + st.dark + ' slot có Tint Black không giữ được' : ''), 6000);
   } finally {
     psdBusy = false;
     if (wasPlaying) { S.playing = true; syncPlayBtn(); }
@@ -1947,7 +2046,7 @@ $('btnWhatsNew').onclick = async () => {
   if (upd.state === 'available' || upd.state === 'downloaded') {
     const n = document.createElement('div'); n.className = 'wn-new';
     n.innerHTML = 'Có bản mới <b>v' + escapeHtml(upd.version) + '</b> ';
-    const b = document.createElement('button'); b.className = 'btn primary small'; b.textContent = upd.state === 'downloaded' ? 'Cài đặt lại' : 'Cập nhật';
+    const b = document.createElement('button'); b.className = 'btn primary small'; b.textContent = upd.state === 'downloaded' ? 'Khởi động lại để cập nhật' : 'Đang tải…'; b.disabled = upd.state !== 'downloaded';
     b.onclick = () => { closeModal(); updAction(); };
     n.appendChild(b); body.appendChild(n);
   }
@@ -1966,7 +2065,7 @@ function setUpd(s) {
     case 'checking': btnUpd.classList.add('checking'); tip += ' · Đang kiểm tra…'; line = 'Đang kiểm tra…'; break;
     case 'available':
       btnUpd.classList.add('available'); tip += ' · Có bản mới v' + upd.version; line = 'Có bản mới v' + upd.version;
-      showUpdCard('Có bản mới <b>v' + escapeHtml(upd.version) + '</b>', 'Cập nhật');
+      showUpdCard('Có bản mới <b>v' + escapeHtml(upd.version) + '</b>, đang tải ngầm…', null);
       break;
     case 'downloading':
       btnUpd.classList.add('available', 'checking'); tip += ' · Đang tải ' + (upd.percent || 0) + '%'; line = 'Đang tải ' + (upd.percent || 0) + '%';
@@ -1974,7 +2073,7 @@ function setUpd(s) {
       break;
     case 'downloaded':
       btnUpd.classList.add('available'); tip += ' · Đã tải xong v' + upd.version; line = 'Đã tải xong v' + upd.version;
-      showUpdCard('Đã tải xong <b>v' + escapeHtml(upd.version) + '</b>', 'Cài đặt lại');
+      showUpdCard('Đã tải xong <b>v' + escapeHtml(upd.version) + '</b>', 'Khởi động lại để cập nhật');
       break;
     case 'latest':
       btnUpd.classList.add('latest'); tip += ' · Đã là bản mới nhất'; line = 'Đã là bản mới nhất';
