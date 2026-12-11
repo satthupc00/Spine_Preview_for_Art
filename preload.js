@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   setSettings: (s) => ipcRenderer.invoke('settings-set', s),
   baseline: (files) => ipcRenderer.invoke('baseline', files),
   checkEdited: (items) => ipcRenderer.invoke('check-edited', items),
+  psScript: () => ipcRenderer.invoke('ps-script'),
   exportPsd: (opts) => ipcRenderer.invoke('export-psd', opts),
   exportEdit: (jobs) => ipcRenderer.invoke('export-edit', jobs),
   openPath: (p) => ipcRenderer.invoke('open-path', p),

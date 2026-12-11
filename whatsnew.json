@@ -1,9 +1,11 @@
 {
-  "version": "1.5.1",
+  "version": "1.6.0",
   "date": "2026-12-11",
   "new": [
-    "Xuất PSD: slot có màu tint được thêm hiệu ứng Color Overlay (Multiply) đúng màu tint, ảnh gốc trong Smart Object giữ nguyên"
+    "Script Photoshop (Cài đặt > Script Photoshop): xuất lại toàn bộ ảnh gốc từ file PSD do app xuất, giữ đúng màu gốc, không dính tint hay Color Overlay"
   ],
-  "improved": [],
+  "improved": [
+    "Xuất PSD: tên layer là đường dẫn ảnh trong thư mục images (vd fx/spark), để script xuất lại đúng thư mục con"
+  ],
   "fixed": []
 }

@@ -1518,7 +1518,9 @@ function buildPsd() {
         const n = attVerts(slot);
         if (n && slotAlpha(L, slot) > 0) {
           const blend = PSD_BLEND[slot.data.blendMode] || 'normal';
-          const name = att.name || slot.data.name;
+          // tên layer = đường dẫn ảnh trong thư mục images (vd light_fbf/light_fbf_9), để script Photoshop
+          // xuất lại đúng chỗ; ảnh không có đường dẫn thì dùng tên attachment
+          const name = (att.region && att.region._path) || att.name || slot.data.name;
           const corners = smartCorners(slot, toDoc);
           if (corners) {
             // smart object: nội dung là ảnh gốc trong thư mục images, xoay/scale nằm ở transform
@@ -1748,6 +1750,11 @@ for (const m of document.querySelectorAll('.modal')) {
 }
 $('btnSettings').onclick = () => showModal('mSettings');
 $('btnKeys').onclick = () => showModal('mKeys');
+$('btnPsScript').onclick = async () => {
+  const r = await window.api.psScript();
+  if (r && r.path) { closeModal(); toast('Đã lưu script vào Documents. Trong Photoshop: File > Scripts > Browse… rồi chọn file này', 6000); }
+  else toast('Không lấy được script: ' + ((r && r.error) || ''), 5000);
+};
 $('btnKeysBack').onclick = () => showModal('mSettings');
 $('btnWhatsNew').onclick = async () => {
   const wn = await window.api.whatsNew();

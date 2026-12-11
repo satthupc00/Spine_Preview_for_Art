@@ -245,6 +245,18 @@ ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
   } catch (err) { return { error: String((err && err.message) || err) }; }
 });
 
+// Chép script Photoshop (xuất lại bộ images từ PSD) ra thư mục Documents và mở Explorer tới file đó
+ipcMain.handle('ps-script', async () => {
+  try {
+    const dir = path.join(app.getPath('documents'), 'Mondiro Spine Preview for Art');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const dst = path.join(dir, 'Mondiro_Export_Images.jsx');
+    await fs.promises.writeFile(dst, await fs.promises.readFile(path.join(__dirname, 'photoshop', 'Mondiro_Export_Images.jsx')));
+    shell.showItemInFolder(dst);
+    return { path: dst };
+  } catch (err) { return { error: String((err && err.message) || err) }; }
+});
+
 ipcMain.handle('open-path', async (e, p) => { await shell.openPath(path.normalize(p)); });
 
 // Mở Windows Explorer và chọn sẵn file (file không còn thì mở thư mục chứa nó)
