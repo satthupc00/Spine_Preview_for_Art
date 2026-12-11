@@ -1452,27 +1452,10 @@ function clipMask(slot, clip, toDoc) {
 }
 
 /* ---------- mesh biến dạng -> Warp của Smart Object ----------
- * Photoshop: nội dung Smart Object (ảnh gốc, toạ độ pixel của ảnh) được uốn bằng lưới Warp
- * (mỗi ô là 1 mặt Bezier bậc 3, mỗi cạnh có 3*ô+1 điểm), rồi mới áp transform 4 góc.
- * Ở đây: transform = phép affine gần đúng nhất của cả mesh (để Ctrl+T vẫn thấy scale, góc xoay),
- * phần uốn còn lại nằm trong Warp. Lấy mẫu mesh trên lưới đều rồi tính điểm điều khiển để mặt Bezier
- * đi qua đúng các điểm mẫu. Sai số lớn (mesh gấp, chồng lên nhau) thì trả null để xuất layer ảnh thường. */
-const WARP_CELLS = 10;
-const WARP_MAX_ERR = 2;   // px
-// ma trận nghịch đảo của Bernstein bậc 3 tại t = 0, 1/3, 2/3, 1 (để mặt Bezier đi qua điểm mẫu)
-const BZ_INV = (() => {
-  const B = (b, t) => [1, 3, 3, 1][b] * Math.pow(t, b) * Math.pow(1 - t, 3 - b);
-  const M = [0, 1 / 3, 2 / 3, 1].map((t) => [0, 1, 2, 3].map((b) => B(b, t)));
-  // nghịch đảo 4x4 bằng Gauss-Jordan
-  const A = M.map((r, i) => r.concat([0, 1, 2, 3].map((j) => (i === j ? 1 : 0))));
-  for (let c = 0; c < 4; c++) {
-    let p = c; for (let r = c + 1; r < 4; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    [A[c], A[p]] = [A[p], A[c]];
-    const d = A[c][c]; for (let j = 0; j < 8; j++) A[c][j] /= d;
-    for (let r = 0; r < 4; r++) if (r !== c) { const f = A[r][c]; for (let j = 0; j < 8; j++) A[r][j] -= f * A[c][j]; }
-  }
-  return A.map((r) => r.slice(4));
-})();
+ * Photoshop: nội dung Smart Object (ảnh gốc, toạ độ pixel của ảnh) được uốn bằng Warp 1 ô (mặt Bezier bậc 3,
+ * 16 điểm điều khiển) rồi mới áp transform 4 góc. Transform = phép affine gần đúng nhất của cả mesh
+ * (để Ctrl+T vẫn thấy scale, góc xoay), phần uốn còn lại nằm trong Warp. */
+const WARP_MAX_ERR = 3;   // px (lệch tối đa ở đỉnh mesh; Warp 1 ô uốn được ít nên nới hơn lưới nhiều ô)
 const bern = (t) => [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
 const dbern = (t) => [-3 * (1 - t) ** 2, 3 * (1 - t) ** 2 - 6 * t * (1 - t), 6 * t * (1 - t) - 3 * t * t, 3 * t * t];   // đạo hàm theo t
 
@@ -1526,64 +1509,59 @@ function meshMask(slot, toDoc) {
   return { left: L, top: T, right: L + w, bottom: T + h, data: g.getImageData(0, 0, w, h).data };
 }
 
-// dựng lưới Warp K x K ô: lấy mẫu, tính điểm điều khiển để mặt Bezier đi qua điểm mẫu,
-// rồi kiểm tra sai số ở các đỉnh mesh và kiểm tra lưới không tự gập
-function buildWarpGrid(K, iw, ih, field, inv, fwd, U, P) {
-  const G = 3 * K + 1;
-  const S = [];
-  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-    const d = field(i / (G - 1) * iw, j / (G - 1) * ih);
-    S.push(inv(d[0], d[1]));   // về toạ độ ảnh gốc (trước transform)
+// Warp 1 ô kiểu cũ (16 điểm điều khiển, đúng loại Photoshop 2024 mở được; lưới nhiều ô thì Photoshop báo lỗi
+// "parameters for command Transform"). Tìm 16 điểm sao cho các đỉnh mesh lệch ít nhất (bình phương tối thiểu),
+// thêm 1 ít điểm mẫu phủ cả ảnh để phần ngoài mesh cũng mềm. Lệch > 2px hoặc lưới gập thì trả null.
+function fitClassicWarp(iw, ih, field, inv, U, P, fwd) {
+  const rows = [];   // [x, y, đích x, đích y, trọng số] - toạ độ ảnh gốc
+  for (let i = 0; i < U.length; i++) { const q = inv(P[i][0], P[i][1]); rows.push([U[i][0], U[i][1], q[0], q[1], 1]); }
+  const NS = 9;
+  for (let j = 0; j <= NS; j++) for (let i = 0; i <= NS; i++) {
+    const x = i / NS * iw, y = j / NS * ih, d = field(x, y), q = inv(d[0], d[1]);
+    rows.push([x, y, q[0], q[1], 0.15]);
   }
-  // mỗi ô: C = Binv * S * Binv^T (cạnh chung giữa các ô chỉ phụ thuộc điểm mẫu trên cạnh nên khớp nhau)
-  const C = S.map((p) => p.slice());
-  for (let pj = 0; pj < K; pj++) for (let pi = 0; pi < K; pi++) {
-    for (let c = 0; c < 2; c++) {
-      const s4 = [0, 1, 2, 3].map((a2) => [0, 1, 2, 3].map((b2) => S[(3 * pj + a2) * G + 3 * pi + b2][c]));
-      const tmp = BZ_INV.map((row) => [0, 1, 2, 3].map((b2) => row[0] * s4[0][b2] + row[1] * s4[1][b2] + row[2] * s4[2][b2] + row[3] * s4[3][b2]));
-      for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
-        C[(3 * pj + a2) * G + 3 * pi + b2][c] = tmp[a2][0] * BZ_INV[b2][0] + tmp[a2][1] * BZ_INV[b2][1] + tmp[a2][2] * BZ_INV[b2][2] + tmp[a2][3] * BZ_INV[b2][3];
-      }
-    }
+  const phi = (x, y) => { const bu = bern(x / iw), bv = bern(y / ih), f = []; for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) f.push(bv[a2] * bu[b2]); return f; };
+  const N = Array.from({ length: 16 }, () => new Float64Array(16)), rx = new Float64Array(16), ry = new Float64Array(16);
+  for (const r of rows) {
+    const f = phi(r[0], r[1]), w = r[4];
+    for (let i = 0; i < 16; i++) { rx[i] += w * f[i] * r[2]; ry[i] += w * f[i] * r[3]; for (let j = 0; j < 16; j++) N[i][j] += w * f[i] * f[j]; }
   }
-  const evalC = (x, y) => {   // điểm trong ảnh gốc -> sau Warp (vẫn toạ độ ảnh gốc)
-    const fu = Math.min(K - 1e-9, Math.max(0, x / iw * K)), fv = Math.min(K - 1e-9, Math.max(0, y / ih * K));
-    const pi = Math.floor(fu), pj = Math.floor(fv);
-    const bu = bern(fu - pi), bv = bern(fv - pj);
-    let X = 0, Y = 0;
-    for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
-      const w = bv[a2] * bu[b2], q = C[(3 * pj + a2) * G + 3 * pi + b2];
-      X += w * q[0]; Y += w * q[1];
+  for (let i = 0; i < 16; i++) N[i][i] += 1e-9;
+  const solve = (rhs) => {   // Gauss có chọn trụ
+    const A = N.map((row, i) => Array.from(row).concat([rhs[i]]));
+    for (let c = 0; c < 16; c++) {
+      let p = c; for (let r = c + 1; r < 16; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (Math.abs(A[p][c]) < 1e-14) return null;
+      [A[c], A[p]] = [A[p], A[c]];
+      for (let r = 0; r < 16; r++) if (r !== c) { const f = A[r][c] / A[c][c]; if (f) for (let j = c; j < 17; j++) A[r][j] -= f * A[c][j]; }
     }
-    return [X, Y];
+    return A.map((row, i) => row[16] / row[i]);
   };
+  const cx = solve(rx), cy = solve(ry);
+  if (!cx || !cy) return null;
+  const C = cx.map((x, i) => [x, cy[i]]);
+  const evalC = (x, y) => { const f = phi(x, y); let X = 0, Y = 0; for (let i = 0; i < 16; i++) { X += f[i] * C[i][0]; Y += f[i] * C[i][1]; } return [X, Y]; };
   let err = 0;
   for (let i = 0; i < U.length; i++) {
-    const q = evalC(U[i][0], U[i][1]);
-    const f = fwd(q[0], q[1]);
-    err = Math.max(err, Math.hypot(f[0] - P[i][0], f[1] - P[i][1]));
+    const q = evalC(U[i][0], U[i][1]), d = fwd(q[0], q[1]);
+    err = Math.max(err, Math.hypot(d[0] - P[i][0], d[1] - P[i][1]));
   }
-  if (!(err <= WARP_MAX_ERR)) return { ok: false };
-  // lưới trong toạ độ ảnh gốc phải giữ chiều ở mọi chỗ: tính định thức Jacobian đúng của mặt Bezier
-  // (ảnh gốc không biến dạng = 1). Dưới 0.08 là sắp gập hoặc đã gập -> không dùng lưới này
-  const N = Math.max(120, 12 * K);
-  const su = K / iw, sv = K / ih;
-  for (let j = 0; j <= N; j++) {
-    const fv = Math.min(K - 1e-9, j / N * K), pj = Math.floor(fv), tv = fv - pj;
-    const bv = bern(tv), dv = dbern(tv);
-    for (let i = 0; i <= N; i++) {
-      const fu = Math.min(K - 1e-9, i / N * K), pi = Math.floor(fu), tu = fu - pi;
-      const bu = bern(tu), du = dbern(tu);
+  if (!(err <= WARP_MAX_ERR)) return null;
+  // không gập ở đâu cả: định thức Jacobian (ảnh không biến dạng = 1) phải > 0.08
+  const NJ = 120, su = 1 / iw, sv = 1 / ih;
+  for (let j = 0; j <= NJ; j++) {
+    const tv = j / NJ, bv = bern(tv), dv = dbern(tv);
+    for (let i = 0; i <= NJ; i++) {
+      const tu = i / NJ, bu = bern(tu), du = dbern(tu);
       let xu = 0, yu = 0, xv = 0, yv = 0;
       for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
-        const q = C[(3 * pj + a2) * G + 3 * pi + b2];
-        const wu = bv[a2] * du[b2], wv = dv[a2] * bu[b2];
+        const q = C[a2 * 4 + b2], wu = bv[a2] * du[b2], wv = dv[a2] * bu[b2];
         xu += wu * q[0]; yu += wu * q[1]; xv += wv * q[0]; yv += wv * q[1];
       }
-      if (!((xu * yv - xv * yu) * su * sv > 0.08)) return { ok: false };
+      if (!((xu * yv - xv * yu) * su * sv > 0.08)) return null;
     }
   }
-  return { ok: true, C, err };
+  return { C, err };
 }
 
 function meshWarp(slot, toDoc) {
@@ -1659,18 +1637,12 @@ function meshWarp(slot, toDoc) {
     return [f[0] + dx / sw, f[1] + dy / sw];
   };
 
-  // thử lưới 10x10, còn gập hoặc lệch thì thử lưới thưa hơn (mềm hơn)
-  let K = 0, G = 0, C = null, err = 0;
-  for (const k of [WARP_CELLS, 8, 6, 4]) {
-    const r = buildWarpGrid(k, iw, ih, field, inv, fwd, U, P);
-    if (r.ok) { K = k; G = 3 * k + 1; C = r.C; err = r.err; break; }
-  }
-  if (!C) return null;
-  const slice = (len) => Array.from({ length: K + 1 }, (_, i) => i / K * len);
+  const fit = fitClassicWarp(iw, ih, field, inv, U, P, fwd);
+  if (!fit) return null;
   return {
     corners: [fwd(0, 0), fwd(iw, 0), fwd(iw, ih), fwd(0, ih)],
-    warp: { rows: G, cols: G, sliceX: slice(iw), sliceY: slice(ih), points: C.map((p) => ({ x: p[0], y: p[1] })) },
-    err
+    warp: { points: fit.C.map((p) => ({ x: p[0], y: p[1] })) },
+    err: fit.err
   };
 }
 

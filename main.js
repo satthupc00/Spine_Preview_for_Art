@@ -236,14 +236,15 @@ ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
         const sm = n.smart;
         l.placedLayer = { id: ids.get(sm.fileId), placed: crypto.randomUUID(), type: 'raster', transform: sm.transform, width: sm.width, height: sm.height, crop: 1, frameCount: 1, resolution: { units: 'Density', value: 72 } };
         if (sm.warp) {
-          // mesh biến dạng: lưới Warp tuỳ ý (Photoshop 2020+), toạ độ theo pixel của ảnh gốc, transform áp sau
+          // mesh biến dạng: Warp 1 ô kiểu cũ (16 điểm), toạ độ theo pixel của ảnh gốc, transform áp sau.
+          // Không dùng lưới nhiều ô: Photoshop 2024 báo lỗi "parameters for command Transform" với file ghi kiểu đó.
           const px = (v) => ({ units: 'Pixels', value: v });
           l.placedLayer.nonAffineTransform = sm.transform.slice();
           l.placedLayer.warp = {
             style: 'custom', value: 0, perspective: 0, perspectiveOther: 0, rotate: 'horizontal',
             bounds: { top: px(0), left: px(0), bottom: px(sm.height), right: px(sm.width) },
-            uOrder: 4, vOrder: 4, deformNumRows: sm.warp.rows, deformNumCols: sm.warp.cols,
-            customEnvelopeWarp: { quiltSliceX: sm.warp.sliceX, quiltSliceY: sm.warp.sliceY, meshPoints: sm.warp.points }
+            uOrder: 4, vOrder: 4,
+            customEnvelopeWarp: { meshPoints: sm.warp.points }
           };
         }
       }
