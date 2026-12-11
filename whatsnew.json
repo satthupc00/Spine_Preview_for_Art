@@ -1,12 +1,10 @@
 {
-  "version": "1.2.0",
-  "date": "2026-12-02",
+  "version": "1.3.0",
+  "date": "2026-12-11",
   "new": [
-    "Hoàn tác và làm lại 10 bước (Ctrl+Z, Ctrl+Y hoặc Ctrl+Shift+Z, hoặc 2 nút trên header): đổi thứ tự slot, đổi thứ tự layer, ẩn/hiện, thêm và gỡ layer"
+    "Nút Xuất PSD (Ctrl+Shift+E): xuất khung đang xem thành file PSD, mỗi json là 1 group, mỗi slot là 1 layer, giữ đúng vị trí và thứ tự vẽ",
+    "Layer PSD giữ blend mode của slot (Additive thành Linear Dodge, Multiply, Screen)"
   ],
-  "improved": [
-    "Ảnh sửa rồi lưu lại giống hệt bản gốc (vd undo trong Photoshop rồi lưu) thì tự gỡ nhãn Edit",
-    "Kéo slot về đúng vị trí cũ thì tự gỡ nhãn Edit"
-  ],
+  "improved": [],
   "fixed": []
 }
