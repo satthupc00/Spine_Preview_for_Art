@@ -1440,6 +1440,131 @@ function clipMask(slot, clip, toDoc) {
   return { left: L, top: T, right: L + w, bottom: T + h, data: g.getImageData(0, 0, w, h).data };
 }
 
+/* ---------- mesh biến dạng -> Warp của Smart Object ----------
+ * Photoshop: nội dung Smart Object (ảnh gốc, toạ độ pixel của ảnh) được uốn bằng lưới Warp
+ * (mỗi ô là 1 mặt Bezier bậc 3, mỗi cạnh có 3*ô+1 điểm), rồi mới áp transform 4 góc.
+ * Ở đây: transform = phép affine gần đúng nhất của cả mesh (để Ctrl+T vẫn thấy scale, góc xoay),
+ * phần uốn còn lại nằm trong Warp. Lấy mẫu mesh trên lưới đều rồi tính điểm điều khiển để mặt Bezier
+ * đi qua đúng các điểm mẫu. Sai số lớn (mesh gấp, chồng lên nhau) thì trả null để xuất layer ảnh thường. */
+const WARP_CELLS = 10;
+const WARP_MAX_ERR = 2;   // px
+// ma trận nghịch đảo của Bernstein bậc 3 tại t = 0, 1/3, 2/3, 1 (để mặt Bezier đi qua điểm mẫu)
+const BZ_INV = (() => {
+  const B = (b, t) => [1, 3, 3, 1][b] * Math.pow(t, b) * Math.pow(1 - t, 3 - b);
+  const M = [0, 1 / 3, 2 / 3, 1].map((t) => [0, 1, 2, 3].map((b) => B(b, t)));
+  // nghịch đảo 4x4 bằng Gauss-Jordan
+  const A = M.map((r, i) => r.concat([0, 1, 2, 3].map((j) => (i === j ? 1 : 0))));
+  for (let c = 0; c < 4; c++) {
+    let p = c; for (let r = c + 1; r < 4; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    const d = A[c][c]; for (let j = 0; j < 8; j++) A[c][j] /= d;
+    for (let r = 0; r < 4; r++) if (r !== c) { const f = A[r][c]; for (let j = 0; j < 8; j++) A[r][j] -= f * A[c][j]; }
+  }
+  return A.map((r) => r.slice(4));
+})();
+const bern = (t) => [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+
+function meshWarp(slot, toDoc) {
+  const a = slot.getAttachment();
+  const r = a && a.region;
+  if (!(a instanceof spine.MeshAttachment) || !r || !r._img || r._missing) return null;
+  const n = attVerts(slot);
+  const uv = a.regionUVs, tri = a.triangles;
+  if (!uv || uv.length !== n || !tri || tri.length < 3) return null;
+  const iw = r._img.width, ih = r._img.height;
+  const P = [], U = [];
+  for (let i = 0; i < n; i += 2) { P.push(toDoc(_pv.v[i], _pv.v[i + 1])); U.push([uv[i] * iw, uv[i + 1] * ih]); }
+
+  // affine gần đúng nhất (bình phương tối thiểu): doc = [cx, cy, 1] * K
+  const N = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bx = [0, 0, 0], by = [0, 0, 0];
+  for (let i = 0; i < U.length; i++) {
+    const row = [U[i][0], U[i][1], 1];
+    for (let p = 0; p < 3; p++) { for (let q = 0; q < 3; q++) N[p][q] += row[p] * row[q]; bx[p] += row[p] * P[i][0]; by[p] += row[p] * P[i][1]; }
+  }
+  const solve3 = (m, b) => {
+    const A = m.map((row, i) => row.concat([b[i]]));
+    for (let c = 0; c < 3; c++) {
+      let p = c; for (let r2 = c + 1; r2 < 3; r2++) if (Math.abs(A[r2][c]) > Math.abs(A[p][c])) p = r2;
+      if (Math.abs(A[p][c]) < 1e-9) return null;
+      [A[c], A[p]] = [A[p], A[c]];
+      for (let r2 = 0; r2 < 3; r2++) if (r2 !== c) { const f = A[r2][c] / A[c][c]; for (let j = c; j < 4; j++) A[r2][j] -= f * A[c][j]; }
+    }
+    return [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
+  };
+  const kx = solve3(N, bx), ky = solve3(N, by);
+  if (!kx || !ky) return null;
+  const fwd = (x, y) => [kx[0] * x + kx[1] * y + kx[2], ky[0] * x + ky[1] * y + ky[2]];
+  const det = kx[0] * ky[1] - kx[1] * ky[0];
+  if (Math.abs(det) < 1e-9) return null;
+  const inv = (X, Y) => { const dx = X - kx[2], dy = Y - ky[2]; return [(ky[1] * dx - kx[1] * dy) / det, (-ky[0] * dx + kx[0] * dy) / det]; };
+
+  // vị trí trên khung PSD của 1 điểm trong ảnh gốc: nội suy theo tam giác chứa nó
+  // (ngoài mesh thì kéo dài theo tam giác gần nhất, vùng đó trong suốt nên không lộ)
+  const T = [];
+  for (let i = 0; i < tri.length; i += 3) {
+    const A0 = U[tri[i]], B0 = U[tri[i + 1]], C0 = U[tri[i + 2]];
+    const d = (B0[1] - C0[1]) * (A0[0] - C0[0]) + (C0[0] - B0[0]) * (A0[1] - C0[1]);
+    if (Math.abs(d) > 1e-9) T.push([tri[i], tri[i + 1], tri[i + 2], d]);
+  }
+  if (!T.length) return null;
+  const field = (x, y) => {
+    let best = null, score = -Infinity;
+    for (const t of T) {
+      const A0 = U[t[0]], B0 = U[t[1]], C0 = U[t[2]];
+      const l0 = ((B0[1] - C0[1]) * (x - C0[0]) + (C0[0] - B0[0]) * (y - C0[1])) / t[3];
+      const l1 = ((C0[1] - A0[1]) * (x - C0[0]) + (A0[0] - C0[0]) * (y - C0[1])) / t[3];
+      const l2 = 1 - l0 - l1;
+      const m = Math.min(l0, l1, l2);
+      if (m > score) { score = m; best = [t, l0, l1, l2]; if (m >= 0) break; }
+    }
+    const [t, l0, l1, l2] = best;
+    return [P[t[0]][0] * l0 + P[t[1]][0] * l1 + P[t[2]][0] * l2, P[t[0]][1] * l0 + P[t[1]][1] * l1 + P[t[2]][1] * l2];
+  };
+
+  // lấy mẫu trên lưới (3*ô+1) điểm mỗi cạnh, đổi về toạ độ ảnh gốc trước transform
+  const K = WARP_CELLS, G = 3 * K + 1;
+  const S = [];
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const d = field(i / (G - 1) * iw, j / (G - 1) * ih);
+    S.push(inv(d[0], d[1]));
+  }
+  // điểm điều khiển: mỗi ô C = Binv * S * Binv^T (cạnh chung giữa các ô chỉ phụ thuộc điểm mẫu trên cạnh nên khớp nhau)
+  const C = S.map((p) => p.slice());
+  for (let pj = 0; pj < K; pj++) for (let pi = 0; pi < K; pi++) {
+    for (let c = 0; c < 2; c++) {
+      const s4 = [0, 1, 2, 3].map((a2) => [0, 1, 2, 3].map((b2) => S[(3 * pj + a2) * G + 3 * pi + b2][c]));
+      const tmp = BZ_INV.map((row) => [0, 1, 2, 3].map((b2) => row[0] * s4[0][b2] + row[1] * s4[1][b2] + row[2] * s4[2][b2] + row[3] * s4[3][b2]));
+      for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
+        C[(3 * pj + a2) * G + 3 * pi + b2][c] = tmp[a2][0] * BZ_INV[b2][0] + tmp[a2][1] * BZ_INV[b2][1] + tmp[a2][2] * BZ_INV[b2][2] + tmp[a2][3] * BZ_INV[b2][3];
+      }
+    }
+  }
+  // kiểm tra: đặt từng đỉnh mesh qua Warp + transform, so với vị trí thật
+  const evalAt = (x, y) => {
+    const fu = Math.min(K - 1e-9, Math.max(0, x / iw * K)), fv = Math.min(K - 1e-9, Math.max(0, y / ih * K));
+    const pi = Math.floor(fu), pj = Math.floor(fv);
+    const bu = bern(fu - pi), bv = bern(fv - pj);
+    let X = 0, Y = 0;
+    for (let a2 = 0; a2 < 4; a2++) for (let b2 = 0; b2 < 4; b2++) {
+      const w = bv[a2] * bu[b2], q = C[(3 * pj + a2) * G + 3 * pi + b2];
+      X += w * q[0]; Y += w * q[1];
+    }
+    return fwd(X, Y);
+  };
+  let err = 0;
+  for (let i = 0; i < U.length; i++) {
+    const q = evalAt(U[i][0], U[i][1]);
+    err = Math.max(err, Math.hypot(q[0] - P[i][0], q[1] - P[i][1]));
+  }
+  if (!(err <= WARP_MAX_ERR)) return null;
+  const slice = (len) => Array.from({ length: K + 1 }, (_, i) => i / K * len);
+  return {
+    corners: [fwd(0, 0), fwd(iw, 0), fwd(iw, ih), fwd(0, ih)],
+    warp: { rows: G, cols: G, sliceX: slice(iw), sliceY: slice(ih), points: C.map((p) => ({ x: p[0], y: p[1] })) },
+    err
+  };
+}
+
 function buildPsd() {
   const vis = S.layers.filter((L) => L.ready && L.visible && L.skeleton);
   if (!vis.length) return { error: 'Chưa có layer json nào đang hiện để xuất' };
@@ -1482,11 +1607,33 @@ function buildPsd() {
     gl.blendFuncSeparate(src, dst, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   };
   const clear = () => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
+  // vẽ riêng 1 slot màu gốc (trắng, đủ độ đậm), không clipping -> vùng điểm ảnh đã cắt sát
+  const renderPlain = (L, slot) => {
+    const n = attVerts(slot);
+    let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+    for (let i = 0; i < n; i += 2) {
+      const x = _pv.v[i] - x0, y = _pv.v[i + 1] - y0;
+      if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (y < sy0) sy0 = y; if (y > sy1) sy1 = y;
+    }
+    const rx = Math.max(0, Math.floor(sx0) - 1), ry = Math.max(0, Math.floor(sy0) - 1);
+    const rw = Math.min(W, Math.ceil(sx1) + 1) - rx, rh = Math.min(H, Math.ceil(sy1) + 1) - ry;
+    if (rw <= 0 || rh <= 0) return null;
+    const att = slot.getAttachment(), sk = L.skeleton;
+    const save = [slot.color.r, slot.color.g, slot.color.b, slot.color.a, att.color.r, att.color.g, att.color.b, att.color.a, sk.color.r, sk.color.g, sk.color.b, sk.color.a];
+    slot.color.set(1, 1, 1, 1); att.color.set(1, 1, 1, 1); sk.color.set(1, 1, 1, 1);
+    clear();
+    renderer.begin();
+    renderer.drawSkeleton(sk, false, slot.data.index, slot.data.index);   // chỉ slot này, bỏ qua clipping
+    renderer.end();
+    slot.color.set(save[0], save[1], save[2], save[3]); att.color.set(save[4], save[5], save[6], save[7]); sk.color.set(save[8], save[9], save[10], save[11]);
+    const t = trimAlpha(readRect(rx, ry, rw, rh), rw, rh);
+    return t ? { left: rx + t.x, top: H - (ry + rh) + t.y, width: t.w, height: t.h, data: t.data } : null;
+  };
 
   const groups = [];
   const files = new Map();   // đường dẫn ảnh gốc -> id nội dung smart object (ảnh dùng nhiều chỗ thì chung 1 nội dung)
   let composite = null;
-  const stat = { smart: 0, raster: 0, clip: 0, tint: 0, dark: 0 };
+  const stat = { smart: 0, warp: 0, raster: 0, clip: 0, tint: 0, dark: 0 };
   try {
     // ảnh gộp (để Photoshop và trình xem ảnh hiện thumbnail)
     clear();
@@ -1522,25 +1669,31 @@ function buildPsd() {
           // xuất lại đúng chỗ; ảnh không có đường dẫn thì dùng tên attachment
           const name = (att.region && att.region._path) || att.name || slot.data.name;
           const corners = smartCorners(slot, toDoc);
-          if (corners) {
+          const mw = corners ? null : meshWarp(slot, toDoc);
+          if (corners || mw) {
             // smart object: nội dung là ảnh gốc trong thư mục images, xoay/scale nằm ở transform
             const r = att.region;
             let fid = files.get(r._file);
             if (!fid) { fid = 'f' + (files.size + 1); files.set(r._file, fid); }
-            const cache = drawSmartCache(r._img, corners);
-            // tint của slot (ảnh x màu) -> hiệu ứng Color Overlay kiểu Multiply, ảnh gốc giữ nguyên
-            const sc = L.skeleton.color, col = slot.color, ac = att.color;
-            const tint = [sc.r * col.r * ac.r, sc.g * col.g * ac.g, sc.b * col.b * ac.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255));
-            const tinted = tint.some((v) => v < 255);
-            if (tinted) stat.tint++;
-            if (slot.darkColor) stat.dark++;
-            target.push({
-              type: 'layer', name, blend, opacity: Math.min(1, slotAlpha(L, slot)),
-              left: cache.left, top: cache.top, width: cache.width, height: cache.height, data: cache.data,
-              smart: { fileId: fid, transform: [].concat(...corners), width: r._img.width, height: r._img.height },
-              tint: tinted ? tint : null
-            });
-            stat.smart++;
+            // ảnh hiển thị sẵn của layer: ảnh gốc theo transform (mesh có Warp thì vẽ mesh, bỏ tint/độ mờ/clipping
+            // vì 3 thứ đó đã nằm ở Color Overlay, Opacity và mask)
+            const cache = corners ? drawSmartCache(r._img, corners) : renderPlain(L, slot);
+            if (cache) {
+              // tint của slot (ảnh x màu) -> hiệu ứng Color Overlay kiểu Multiply, ảnh gốc giữ nguyên
+              const sc = L.skeleton.color, col = slot.color, ac = att.color;
+              const tint = [sc.r * col.r * ac.r, sc.g * col.g * ac.g, sc.b * col.b * ac.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255));
+              const tinted = tint.some((v) => v < 255);
+              if (tinted) stat.tint++;
+              if (slot.darkColor) stat.dark++;
+              target.push({
+                type: 'layer', name, blend, opacity: Math.min(1, slotAlpha(L, slot)),
+                left: cache.left, top: cache.top, width: cache.width, height: cache.height, data: cache.data,
+                smart: { fileId: fid, transform: [].concat(...(corners || mw.corners)), width: r._img.width, height: r._img.height, warp: mw ? mw.warp : null },
+                tint: tinted ? tint : null
+              });
+              stat.smart++;
+              if (mw) stat.warp++;
+            }
           } else {
             // mesh đang biến dạng / ảnh thiếu: vẽ ra thành layer ảnh thường đúng như preview
             let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
@@ -1604,7 +1757,7 @@ async function exportPsd() {
     if (!res || res.canceled) { toast('Đã huỷ xuất PSD'); return; }
     if (res.error) { toast('Không xuất được PSD: ' + res.error, 5000); return; }
     const st = doc.stat;
-    toast('Đã xuất ' + P.base(res.path) + ': ' + st.smart + ' smart object' + (st.raster ? ', ' + st.raster + ' layer ảnh thường (mesh biến dạng, ảnh thiếu)' : '') +
+    toast('Đã xuất ' + P.base(res.path) + ': ' + st.smart + ' smart object' + (st.warp ? ' (' + st.warp + ' mesh dùng Warp)' : '') + (st.raster ? ', ' + st.raster + ' layer ảnh thường (mesh gấp/chồng, ảnh thiếu)' : '') +
       (st.clip ? ', ' + st.clip + ' mask' : '') + (st.tint ? ', ' + st.tint + ' Color Overlay cho tint' : '') + (st.dark ? '. ' + st.dark + ' slot có Tint Black không giữ được' : ''), 6000);
   } finally {
     psdBusy = false;
