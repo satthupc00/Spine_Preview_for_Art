@@ -1,7 +1,7 @@
 {
   "name": "mondiro-spine-preview-for-art",
   "productName": "Mondiro Spine Preview for Art",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Xem file Spine 3.7.94 (json + ảnh rời), nhiều json chồng layer, tự cập nhật khi thay ảnh",
   "main": "main.js",
   "author": "Mondiro",
@@ -27,6 +27,8 @@
     },
     "files": [
       "main.js",
+      "license.js",
+      "license-ui.js",
       "preload.js",
       "index.html",
       "style.css",

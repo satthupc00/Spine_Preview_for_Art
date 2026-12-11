@@ -27,3 +27,16 @@ contextBridge.exposeInMainWorld('api', {
   onUpdStatus: (cb) => ipcRenderer.on('upd-status', (e, s) => cb(s)),
   sep: process.platform === 'win32' ? '\\' : '/'
 });
+
+// Key kích hoạt + bảng Admin (xử lý ở license.js trong main process)
+const LIC_CHANNELS = new Set(['license-check', 'license-activate', 'admin-status', 'admin-login', 'admin-logout', 'admin-list',
+  'admin-add', 'admin-set-max', 'admin-remove-device', 'admin-seats-on', 'admin-set-active', 'admin-remove', 'admin-regenerate', 'admin-copy']);
+contextBridge.exposeInMainWorld('lic', {
+  call: async (channel, ...args) => {
+    if (!LIC_CHANNELS.has(channel)) throw new Error('Không hỗ trợ: ' + channel);
+    const res = await ipcRenderer.invoke(channel, ...args);
+    if (res && res.error) throw new Error(res.error);
+    return res ? res.result : null;
+  },
+  onStatus: (cb) => ipcRenderer.on('license-status', (e, s) => cb(s))
+});

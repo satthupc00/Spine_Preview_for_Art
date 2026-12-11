@@ -239,3 +239,68 @@ input[type=checkbox]:checked::after{transform:translateY(-1px) rotate(-45deg) sc
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* ===== màn hình nhập key ===== */
+.btn.wide{width:100%;justify-content:center;margin-top:8px;padding:8px 12px}
+.btn.danger{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.btn-row.right{justify-content:flex-end;margin-top:12px}
+.text-btn{background:transparent;border:1px solid transparent;border-radius:6px;padding:4px 9px;color:var(--text);cursor:pointer;white-space:nowrap;font-size:12px}
+.text-btn:hover{border-color:var(--red)}
+.text-btn.danger{color:#FF6B6B}
+.win-drag{position:absolute;top:0;left:0;right:0;height:58px;-webkit-app-region:drag}
+#lock-overlay{position:fixed;inset:0;z-index:5000;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 30%,#2B2E35,var(--chrome) 70%);animation:fade .2s ease both}
+.lock-card{position:relative;z-index:1;width:380px;max-width:calc(100vw - 32px);background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  padding:24px 22px 18px;box-shadow:0 12px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:stretch;gap:8px;user-select:text;
+  animation:dlgIn .32s var(--ease-spring) both}
+.lock-logo{width:64px;height:64px;align-self:center}
+.lock-brand{text-align:center;font-size:19px;font-weight:700;margin-bottom:2px}
+.lock-brand .m{color:var(--red)} .lock-brand .a{color:#fff}
+.lock-msg{font-size:12.5px;line-height:1.5;text-align:center;color:var(--muted)}
+.lock-msg.error,.admin-msg.error{color:#FF6B6B}
+.lock-form{display:flex;flex-direction:column}
+.lock-input{width:100%;background:var(--chrome);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:8px 10px;
+  font:13px Consolas,"Cascadia Mono",monospace;margin-top:4px;user-select:text}
+.lock-input:hover{border-color:#4A4F58}
+.lock-input:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(229,56,59,.18);outline:0}
+.lock-credit{position:fixed;right:14px;bottom:8px;color:#6B707A;font-size:11px}
+
+/* ===== bảng Admin ===== */
+#admin-modal{position:fixed;inset:0;z-index:6000;display:flex;align-items:center;justify-content:center;background:rgba(10,11,13,.6);animation:fade .2s ease both}
+#admin-modal.busy .admin-card{pointer-events:none;opacity:.75}
+.admin-card{position:relative;z-index:1;width:600px;max-width:calc(100vw - 32px);max-height:calc(100vh - 80px);display:flex;flex-direction:column;gap:10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.5);user-select:text;
+  animation:dlgIn .32s var(--ease-spring) both}
+.admin-head{display:flex;align-items:center;justify-content:space-between}
+.admin-title{font-size:15px;font-weight:700}
+.admin-msg{font-size:12px;min-height:16px;color:#7FD6A0}
+.admin-body{display:flex;flex-direction:column;gap:10px;min-height:0}
+.admin-hint{color:var(--muted);font-size:11.5px;line-height:1.5;margin:0}
+.admin-add{display:grid;grid-template-columns:1fr 1fr 70px auto;gap:6px;align-items:end}
+.admin-add .lock-input{font-family:inherit}
+.admin-add-max{display:flex;flex-direction:column;font-size:11px;color:var(--muted)}
+.admin-add .btn{white-space:nowrap;height:35px}
+.admin-list{overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:60px;max-height:50vh}
+.admin-row{display:flex;align-items:flex-start;gap:6px;background:var(--chrome);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.admin-row.revoked .admin-row-info{opacity:.6}
+.admin-row-info{flex:1;min-width:0}
+.admin-row-name{font-weight:700;display:flex;align-items:center;gap:8px}
+.admin-badge{font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:rgba(46,184,114,.18);color:#7FD6A0}
+.admin-badge.off{background:rgba(229,56,59,.15);color:#FF6B6B}
+.admin-row-meta{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.admin-key-line{display:flex;align-items:center;gap:6px;margin-top:6px}
+.admin-key-text{font:12.5px Consolas,"Cascadia Mono",monospace;letter-spacing:.03em;color:#fff;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:3px 8px;user-select:all}
+.admin-key-missing{color:var(--warn);font-size:11.5px}
+.admin-seat{margin-top:6px}
+.admin-seat-head{display:flex;align-items:center;gap:8px}
+.admin-seat-count{font-size:11.5px;color:var(--muted)}
+.admin-seat-count.full{color:var(--warn)}
+.admin-seat-box{margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;gap:4px}
+.admin-seat-limit{display:flex;align-items:center;gap:8px;font-size:12px}
+.admin-seat-max{width:64px;margin:0;font-family:inherit}
+.admin-seat-dev{display:flex;align-items:center;gap:8px;font-size:12px}
+.admin-seat-dev.blocked{opacity:.6}
+.admin-seat-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.admin-seat-date{color:var(--muted);font-size:11px}
+.admin-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lic-ask{z-index:7000}

@@ -1,5 +1,6 @@
 // Mondiro Spine Preview for Art - main process
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, Menu } = require('electron');
+const { initLicense, isLocked } = require('./license.js');
 const path = require('path');
 const fs = require('fs');
 
@@ -122,6 +123,7 @@ ipcMain.handle('list-images', async (e, dir) => {
 // Xuất các file có nhãn Edit: chép ảnh vào <images>/Edit (giữ thư mục con), ghi file draw order .md
 ipcMain.handle('export-edit', async (e, jobs) => {
   const res = { images: 0, md: 0, dirs: [], errors: [] };
+  if (isLocked()) { res.errors.push('App chưa được kích hoạt.'); return res; }
   for (const job of jobs || []) {
     const root = path.join(path.normalize(job.imagesDir), EDIT_DIR);
     try { await fs.promises.mkdir(root, { recursive: true }); } catch (err) { res.errors.push(String(err.message || err)); continue; }
@@ -200,6 +202,7 @@ function cleanOldBaselines() {
 
 // Ghi file PSD: mỗi layer json là 1 group, mỗi slot là 1 layer (thứ tự từ dưới lên trên)
 ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
+  if (isLocked()) return { error: 'App chưa được kích hoạt.' };
   const r = await dialog.showSaveDialog(win, {
     title: 'Xuất khung đang xem thành PSD',
     defaultPath,
@@ -264,10 +267,26 @@ ipcMain.handle('upd-download', async () => { if (updater) { try { await updater.
 ipcMain.handle('upd-install', async () => { if (updater) updater.quitAndInstall(false, true); });
 
 app.whenReady().then(() => {
+  // không có menu: bỏ luôn các phím tắt mặc định (mở DevTools, tải lại trang) của menu Electron
+  Menu.setApplicationMenu(null);
   setTimeout(cleanOldBaselines, 5000);
   initUpdater();
   createWindow();
+  initLicense(() => win);
   if (updater) win.webContents.once('did-finish-load', () => setTimeout(() => updater.checkForUpdates().catch(() => {}), 2500));
 });
 app.on('window-all-closed', () => app.quit());
+
+// F12 / Ctrl+Shift+I mở DevTools để xem lỗi trên máy người khác, nhưng đóng hẳn khi app đang khoá
+// để không ai xoá được màn hình nhập key.
+app.on('browser-window-created', (_e, w) => {
+  w.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const devtools = input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i');
+    if (!devtools) return;
+    event.preventDefault();
+    if (!isLocked()) w.webContents.toggleDevTools();
+  });
+  w.webContents.on('devtools-opened', () => { if (isLocked()) w.webContents.closeDevTools(); });
+});
 app.on('will-quit', cleanBaseline);
