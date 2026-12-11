@@ -230,10 +230,11 @@ ipcMain.handle('export-psd', async (e, { defaultPath, doc }) => {
         return g;
       }
       const l = { name: n.name, left: n.left, top: n.top, blendMode: n.blend, opacity: n.opacity == null ? 1 : n.opacity, hidden: !!n.hidden, imageData: img(n.width, n.height, n.data) };
+      if (n.mask) l.mask = { left: n.mask.left, top: n.mask.top, right: n.mask.right, bottom: n.mask.bottom, defaultColor: 0, imageData: img(n.mask.right - n.mask.left, n.mask.bottom - n.mask.top, n.mask.data) };
       if (n.tint) l.effects = { solidFill: [{ enabled: true, present: true, showInDialog: true, blendMode: 'multiply', opacity: 1, color: { r: n.tint[0], g: n.tint[1], b: n.tint[2] } }] };
       if (n.smart) {
         const sm = n.smart;
-        l.placedLayer = { id: ids.get(sm.fileId), placed: crypto.randomUUID(), type: 'raster', transform: sm.transform, width: sm.width, height: sm.height };
+        l.placedLayer = { id: ids.get(sm.fileId), placed: crypto.randomUUID(), type: 'raster', transform: sm.transform, width: sm.width, height: sm.height, crop: 1, frameCount: 1, resolution: { units: 'Density', value: 72 } };
         if (sm.warp) {
           // mesh biến dạng: lưới Warp tuỳ ý (Photoshop 2020+), toạ độ theo pixel của ảnh gốc, transform áp sau
           const px = (v) => ({ units: 'Pixels', value: v });
@@ -296,7 +297,9 @@ function sendUpd(s) { if (win) win.webContents.send('upd-status', s); }
 function initUpdater() {
   if (!app.isPackaged) return;
   try { updater = require('electron-updater').autoUpdater; } catch (e) { return; }
-  updater.autoDownload = false;
+  // thấy bản mới là tải ngầm luôn (chỉ tải phần khác so với bản đang cài), tải xong mới hỏi khởi động lại;
+  // không bấm thì bản mới tự cài khi tắt app
+  updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
   updater.on('checking-for-update', () => sendUpd({ state: 'checking' }));
   updater.on('update-available', (i) => sendUpd({ state: 'available', version: i.version }));
@@ -310,7 +313,7 @@ ipcMain.handle('upd-check', async () => {
   try { await updater.checkForUpdates(); } catch (e) {}
 });
 ipcMain.handle('upd-download', async () => { if (updater) { try { await updater.downloadUpdate(); } catch (e) {} } });
-ipcMain.handle('upd-install', async () => { if (updater) updater.quitAndInstall(false, true); });
+ipcMain.handle('upd-install', async () => { if (updater) updater.quitAndInstall(true, true); });   // cài im lặng rồi mở lại app
 
 app.whenReady().then(() => {
   // không có menu: bỏ luôn các phím tắt mặc định (mở DevTools, tải lại trang) của menu Electron
@@ -319,7 +322,10 @@ app.whenReady().then(() => {
   initUpdater();
   createWindow();
   initLicense(() => win);
-  if (updater) win.webContents.once('did-finish-load', () => setTimeout(() => updater.checkForUpdates().catch(() => {}), 2500));
+  if (updater) {
+    win.webContents.once('did-finish-load', () => setTimeout(() => updater.checkForUpdates().catch(() => {}), 2500));
+    setInterval(() => updater.checkForUpdates().catch(() => {}), 60 * 60 * 1000);   // kiểm tra lại mỗi giờ
+  }
 });
 app.on('window-all-closed', () => app.quit());
 

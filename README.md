@@ -5,7 +5,7 @@ Lưu đè ảnh trong Photoshop là app tự cập nhật ngay.
 
 ## Cài app
 Tải file `Mondiro_Spine_Preview_for_Art_Setup_x.y.z.exe` ở mục **Releases** của repo rồi nhấp đôi để cài.
-App tự kiểm tra bản mới mỗi lần mở (nút mũi tên xoay góc phải trên).
+App tự kiểm tra bản mới mỗi lần mở và mỗi giờ, có bản mới thì tự tải ngầm (chỉ phần thay đổi); tải xong bấm **Khởi động lại để cập nhật**.
 
 ## Quản lý quyền sử dụng (key)
 
@@ -82,6 +82,8 @@ GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
   animator chỉ cần lấy ảnh đó thay lại. Ảnh dùng ở nhiều slot thì dùng chung 1 nội dung.
 - Mesh cũng thành Smart Object. Mesh đang bị biến dạng (key deform, weight) thì hình dạng nằm ở **Warp** của Smart Object
   (lưới 10×10 ô, cần Photoshop 2020 trở lên), transform vẫn giữ scale và góc xoay gần đúng nhất. Ảnh bên trong vẫn là ảnh gốc.
+  App kiểm tra lưới không bị gập (Photoshop báo lỗi Transform nếu lưới gập); cần thì dùng lưới thưa hơn (8×8, 6×6, 4×4).
+- Mesh chỉ dùng 1 phần ảnh (phần ảnh đặc nằm ngoài viền mesh) thì layer có thêm **layer mask đúng hình mesh**.
 - Mesh bị gấp hoặc tự chồng lên nhau (Warp không diễn tả được, lệch quá 2 px) và ảnh thiếu thì xuất thành layer ảnh thường,
   đúng như preview (tên có thêm `(mesh)`).
 - Slot đang tắt: không có attachment hoặc bị thu về 0 (scale 0) thì không xuất; slot ẩn bằng alpha 0 thì xuất thành

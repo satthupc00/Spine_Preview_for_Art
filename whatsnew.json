@@ -1,14 +1,14 @@
 {
-  "version": "1.7.0",
+  "version": "1.7.1",
   "date": "2026-12-11",
   "new": [
-    "Xuất PSD: mesh bị biến dạng (key deform, weight) thành Smart Object có Warp, bên trong vẫn là ảnh gốc (cần Photoshop 2020 trở lên)",
-    "Xuất PSD: slot ẩn bằng alpha 0 thành layer tắt mắt, bật mắt lên là thấy ảnh"
+    "Bản cập nhật tự tải ngầm ngay khi có (chỉ tải phần thay đổi), tải xong bấm Khởi động lại để cập nhật; không bấm thì tự cài khi tắt app"
   ],
   "improved": [
-    "Khổ PSD chỉ tính theo các slot đang hiện"
+    "Xuất PSD: mesh chỉ dùng 1 phần ảnh được thêm layer mask đúng hình mesh, không còn lộ phần ảnh thừa",
+    "Xuất PSD: lưới Warp mềm hơn ở vùng ngoài mesh, tự chọn lưới thưa hơn khi cần"
   ],
   "fixed": [
-    "Xuất PSD: slot bị thu về 0 (bone scale 0) không còn bị xuất thành layer 1 pixel đang bật mắt"
+    "Xuất PSD: sửa lỗi Photoshop báo \"The parameters for command Transform are not currently valid\" do lưới Warp bị gập"
   ]
 }
