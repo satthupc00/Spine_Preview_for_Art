@@ -1,4 +1,4 @@
-# Mondiro Spine Preview for Art
+# M Spine Preview for Art
 
 Xem file Spine 3.7.94 (.json + ảnh rời trong thư mục `images`), không cần atlas.
 Lưu đè ảnh trong Photoshop là app tự cập nhật ngay.
@@ -9,7 +9,7 @@ App tự kiểm tra bản mới mỗi lần mở và mỗi giờ, có bản mớ
 
 ## Quản lý quyền sử dụng (key)
 
-App **dùng chung key với Spine Preview và Mondiro Toolbox**: danh sách key nằm ở `access/keys.json` trong repo
+App **dùng chung key với Spine Preview và M Toolbox**: danh sách key nằm ở `access/keys.json` trong repo
 `satthupc00/Spine_Preview`. Đồng nghiệp đã có key `SPV-...` thì nhập luôn key đó vào app này.
 Thu hồi hoặc xóa key ở bảng Admin của bất kỳ app nào trong 3 app sẽ khóa cả 3. Giới hạn số máy cũng tính chung:
 1 máy tính chỉ chiếm 1 chỗ dù đăng nhập ở app nào.
@@ -44,7 +44,7 @@ Thu hồi hoặc xóa key ở bảng Admin của bất kỳ app nào trong 3 app
 Nhấp đôi `build.bat`, file nằm trong thư mục `dist`.
 
 ## Phát hành bản mới
-Tăng `version` trong `package.json`, cập nhật `whatsnew.json`, rồi đẩy tag `vX.Y.Z` lên GitHub.
+Tăng `version` trong `package.json`, cập nhật `release-notes.json`, rồi đẩy tag `vX.Y.Z` lên GitHub.
 GitHub Actions sẽ tự build bản cài Windows và đăng lên Releases.
 
 ## Cách dùng

@@ -1,7 +1,7 @@
 {
   "name": "mondiro-spine-preview-for-art",
-  "productName": "Mondiro Spine Preview for Art",
-  "version": "1.7.2",
+  "productName": "M Spine Preview for Art",
+  "version": "1.7.3",
   "description": "Xem file Spine 3.7.94 (json + ảnh rời), nhiều json chồng layer, tự cập nhật khi thay ảnh",
   "main": "main.js",
   "author": "Mondiro",
@@ -21,7 +21,7 @@
   },
   "build": {
     "appId": "com.mondiro.spinepreviewart",
-    "productName": "Mondiro Spine Preview for Art",
+    "productName": "M Spine Preview for Art",
     "directories": {
       "output": "dist"
     },
@@ -33,20 +33,20 @@
       "index.html",
       "style.css",
       "app.js",
-      "whatsnew.json",
       "lib/**",
       "photoshop/**",
       "build/icon.png"
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "executableName": "Mondiro Spine Preview for Art"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
       "artifactName": "Mondiro_Spine_Preview_for_Art_Setup_${version}.${ext}",
-      "shortcutName": "Mondiro Spine Preview for Art",
+      "shortcutName": "M Spine Preview for Art",
       "createDesktopShortcut": true
     },
     "publish": [

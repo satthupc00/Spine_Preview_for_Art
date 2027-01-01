@@ -1,5 +1,7 @@
-// Mondiro Spine Preview for Art - main process
+// M Spine Preview for Art - main process
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, Menu } = require('electron');
+// Giữ thư mục dữ liệu từ trước khi đổi tên app, để không mất cài đặt và dữ liệu cũ (KEEP-OLD)
+app.setPath('userData', require('path').join(app.getPath('appData'), 'Mondiro Spine Preview for Art')); // KEEP-OLD
 const { initLicense, isLocked } = require('./license.js');
 const path = require('path');
 const fs = require('fs');
@@ -24,7 +26,7 @@ function createWindow() {
     x: b.x, y: b.y, width: b.width, height: b.height,
     minWidth: 1240, minHeight: 600,
     backgroundColor: '#1F2126',
-    title: 'Mondiro Spine Preview for Art',
+    title: 'M Spine Preview for Art',
     icon: path.join(__dirname, 'build', 'icon.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#1F2126', symbolColor: '#FFFFFF', height: HEADER_H },
@@ -288,9 +290,6 @@ ipcMain.handle('settings-set', async (e, ui) => { settings.ui = Object.assign(se
 
 ipcMain.handle('app-version', async () => app.getVersion());
 ipcMain.handle('app-start', async () => APP_START);
-ipcMain.handle('whats-new', async () => {
-  try { return JSON.parse(await fs.promises.readFile(path.join(__dirname, 'whatsnew.json'), 'utf8')); } catch (e) { return null; }
-});
 
 /* ---------- tự cập nhật từ GitHub Releases ---------- */
 let updater = null;
@@ -298,7 +297,7 @@ function sendUpd(s) { if (win) win.webContents.send('upd-status', s); }
 function initUpdater() {
   if (!app.isPackaged) return;
   try { updater = require('electron-updater').autoUpdater; } catch (e) { return; }
-  // thấy bản mới là tải ngầm luôn (chỉ tải phần khác so với bản đang cài), tải xong mới hỏi khởi động lại;
+  // chỉ kiểm tra khi người dùng bấm nút; thấy bản mới là tải ngầm luôn (chỉ tải phần khác so với bản đang cài), tải xong mới hỏi khởi động lại;
   // không bấm thì bản mới tự cài khi tắt app
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
@@ -323,10 +322,6 @@ app.whenReady().then(() => {
   initUpdater();
   createWindow();
   initLicense(() => win);
-  if (updater) {
-    win.webContents.once('did-finish-load', () => setTimeout(() => updater.checkForUpdates().catch(() => {}), 2500));
-    setInterval(() => updater.checkForUpdates().catch(() => {}), 60 * 60 * 1000);   // kiểm tra lại mỗi giờ
-  }
 });
 app.on('window-all-closed', () => app.quit());
 

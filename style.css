@@ -217,13 +217,6 @@ input[type=checkbox]:checked::after{transform:translateY(-1px) rotate(-45deg) sc
 .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .keys-grid{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;align-items:center;margin:4px 0 14px}
 .keys-grid > span:nth-child(odd){white-space:nowrap;color:var(--muted)}
-.wn-ver{font-weight:700;margin-bottom:10px}
-.wn-g{margin-bottom:10px}
-.wn-t{font-size:12px;font-weight:700;margin-bottom:4px}
-.wn-t.new{color:#2EB872}.wn-t.improved{color:#4AA3F0}.wn-t.fixed{color:var(--warn)}
-.wn ul{margin:0;padding-left:18px}
-.wn li{margin:3px 0}
-.wn-new{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line)}
 
 /* Panel hiện dần khi mở app */
 .fx-rise{animation:rise .45s var(--ease-out) both}

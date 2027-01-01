@@ -1,4 +1,4 @@
-// Màn hình nhập key và bảng Admin (quản lý key dùng chung với Spine Preview và Mondiro Toolbox).
+// Màn hình nhập key và bảng Admin (quản lý key dùng chung với Spine Preview và M Toolbox).
 // Việc kiểm tra key nằm ở main process, xem license.js.
 (() => {
   'use strict';
@@ -37,7 +37,7 @@
 
   // ---- màn hình nhập key ----
   const REASONS = {
-    nokey: 'Nhập key kích hoạt mà Mondiro gửi cho bạn để bắt đầu dùng app (dùng chung key với Spine Preview và Mondiro Toolbox).',
+    nokey: 'Nhập key kích hoạt mà Mondiro gửi cho bạn để bắt đầu dùng app (dùng chung key với Spine Preview và M Toolbox).',
     invalid: 'Key không đúng. Kiểm tra lại hoặc liên hệ Mondiro.',
     revoked: 'Key của máy này đã bị thu hồi. Liên hệ Mondiro nếu cần dùng tiếp.',
     offline: 'Không kết nối được để kiểm tra key. Hãy kiểm tra mạng rồi thử lại.',
@@ -52,7 +52,7 @@
   const lockOverlay = el('div', { id: 'lock-overlay' }, [
     el('div', { class: 'lock-card' }, [
       el('img', { class: 'lock-logo', src: 'build/icon.png', alt: '' }),
-      el('div', { class: 'lock-brand' }, [el('span', { class: 'm', text: 'Mondiro' }), el('span', { class: 'a', text: ' Spine Preview for Art' })]),
+      el('div', { class: 'lock-brand' }, [el('span', { class: 'm', text: 'M' }), el('span', { class: 'a', text: ' Spine Preview for Art' })]),
       lockMsg,
       keyForm
     ]),
@@ -152,7 +152,7 @@
     loginBtn.addEventListener('click', login);
     tokenInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
     adminBody.replaceChildren(
-      el('p', { class: 'admin-hint', text: 'Dán GitHub token có quyền ghi (Contents: Read and write) vào repo Spine_Preview (danh sách key dùng chung với Spine Preview và Mondiro Toolbox). Token được mã hóa và chỉ lưu trên máy này. Cách tạo token: xem README.' }),
+      el('p', { class: 'admin-hint', text: 'Dán GitHub token có quyền ghi (Contents: Read and write) vào repo Spine_Preview (danh sách key dùng chung với Spine Preview và M Toolbox). Token được mã hóa và chỉ lưu trên máy này. Cách tạo token: xem README.' }),
       tokenInput,
       loginBtn
     );

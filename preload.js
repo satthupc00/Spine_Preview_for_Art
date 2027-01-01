@@ -21,7 +21,6 @@ contextBridge.exposeInMainWorld('api', {
   showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
   pathForFile: (file) => webUtils.getPathForFile(file),
   appVersion: () => ipcRenderer.invoke('app-version'),
-  whatsNew: () => ipcRenderer.invoke('whats-new'),
   updCheck: () => ipcRenderer.invoke('upd-check'),
   updDownload: () => ipcRenderer.invoke('upd-download'),
   updInstall: () => ipcRenderer.invoke('upd-install'),

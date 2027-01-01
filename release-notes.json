@@ -1,0 +1,11 @@
+{
+  "version": "1.7.3",
+  "date": "2027-01-01",
+  "new": [],
+  "improved": [
+    "Đổi tên app thành M Spine Preview for Art, dữ liệu và cài đặt cũ giữ nguyên",
+    "Gọn hơn: bỏ bảng What's new",
+    "App chỉ kiểm tra bản mới khi bạn bấm nút kiểm tra cập nhật, không tự hiện thông báo"
+  ],
+  "fixed": []
+}

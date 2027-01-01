@@ -1,4 +1,4 @@
-/* Mondiro Spine Preview for Art - renderer
+/* M Spine Preview for Art - renderer
  * Đọc Spine 3.7 .json + ảnh rời trong thư mục images (không cần atlas),
  * hiển thị bằng runtime chính thức spine-webgl 3.7, tự nạp lại khi file thay đổi.
  * Mở được nhiều json cùng lúc, mỗi json là 1 layer vẽ chồng lên nhau. */
@@ -1977,7 +1977,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-/* ---------- hộp thoại: Cài đặt, What's new, Phím tắt ---------- */
+/* ---------- hộp thoại: Cài đặt, Phím tắt ---------- */
 let openModal = null;
 function showModal(id) {
   if (openModal) openModal.hidden = true;
@@ -1997,33 +1997,6 @@ $('btnPsScript').onclick = async () => {
   else toast('Không lấy được script: ' + ((r && r.error) || ''), 5000);
 };
 $('btnKeysBack').onclick = () => showModal('mSettings');
-$('btnWhatsNew').onclick = async () => {
-  const wn = await window.api.whatsNew();
-  const body = $('wnBody');
-  body.innerHTML = '';
-  if (!wn) { body.textContent = 'Chưa có thông tin cập nhật.'; showModal('mWhatsNew'); return; }
-  const d = (wn.date || '').split('-');
-  const h = document.createElement('div'); h.className = 'wn-ver';
-  h.textContent = 'v' + wn.version + (d.length === 3 ? ' · ' + d[2] + '/' + d[1] + '/' + d[0] : '');
-  body.appendChild(h);
-  for (const [k, t] of [['new', 'Mới'], ['improved', 'Cải thiện'], ['fixed', 'Sửa lỗi']]) {
-    const items = wn[k] || [];
-    if (!items.length) continue;
-    const g = document.createElement('div'); g.className = 'wn-g';
-    const gt = document.createElement('div'); gt.className = 'wn-t ' + k; gt.textContent = t; g.appendChild(gt);
-    const ul = document.createElement('ul');
-    for (const s of items) { const li = document.createElement('li'); li.textContent = s; ul.appendChild(li); }
-    g.appendChild(ul); body.appendChild(g);
-  }
-  if (upd.state === 'available' || upd.state === 'downloaded') {
-    const n = document.createElement('div'); n.className = 'wn-new';
-    n.innerHTML = 'Có bản mới <b>v' + escapeHtml(upd.version) + '</b> ';
-    const b = document.createElement('button'); b.className = 'btn primary small'; b.textContent = upd.state === 'downloaded' ? 'Khởi động lại để cập nhật' : 'Đang tải…'; b.disabled = upd.state !== 'downloaded';
-    b.onclick = () => { closeModal(); updAction(); };
-    n.appendChild(b); body.appendChild(n);
-  }
-  showModal('mWhatsNew');
-};
 
 /* ---------- cập nhật ---------- */
 const upd = { state: 'idle', version: '', manual: false };

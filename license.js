@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Access keys — who is allowed to use the app.
 //
-// Spine Preview for Art shares its key list with Spine Preview and Mondiro Toolbox: the list lives
+// Spine Preview for Art shares its key list with Spine Preview and M Toolbox: the list lives
 // in access/keys.json in the (public) Spine_Preview repo, so one key unlocks all three apps and
 // revoking it locks all of them. Machine limits (maxDevices) and the machine id are the same too,
 // so one computer takes one seat no matter which app it signs in from.

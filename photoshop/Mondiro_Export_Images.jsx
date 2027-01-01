@@ -1,4 +1,4 @@
-﻿// Mondiro Spine Preview for Art - xuất lại bộ images gốc từ file PSD do app xuất
+﻿// M Spine Preview for Art - xuất lại bộ images gốc từ file PSD do app xuất
 // Cách chạy: mở file PSD trong Photoshop -> File > Scripts > Browse... -> chọn file này.
 //
 // - Layer Smart Object: lấy thẳng file ảnh bên trong (lệnh "Export Contents" của Photoshop),
@@ -16,7 +16,7 @@
   var SCRIPT_NAME = 'Mondiro Export Images';
   var MESH_DIR = '_mesh_bien_dang';
 
-  if (!app.documents.length) { alert('Hãy mở file PSD do Mondiro Spine Preview for Art xuất ra trước.', SCRIPT_NAME); return; }
+  if (!app.documents.length) { alert('Hãy mở file PSD do M Spine Preview for Art xuất ra trước.', SCRIPT_NAME); return; }
   var doc = app.activeDocument;
 
   // ---- chọn thư mục xuất ----
